@@ -454,5 +454,232 @@ class TestBrevoMailerAndLogging(unittest.TestCase):
         self.assertNotIn("¥199", zh_blob)
 
 
+class TestOneLineInstallAndShareCards(unittest.TestCase):
+    def test_package_json_npx_bin_and_zero_self_scan_false_positive(self):
+        base = os.path.dirname(os.path.abspath(__file__))
+        pkg_path = os.path.join(base, "package.json")
+        bin_path = os.path.join(base, "bin", "mcpguard.js")
+        readme_path = os.path.join(base, "README.md")
+        pyproject_path = os.path.join(base, "pyproject.toml")
+
+        with open(pkg_path, encoding="utf-8") as f:
+            pkg_txt = f.read()
+        pkg = json.loads(pkg_txt)
+        self.assertEqual(pkg["bin"]["mcpguard"], "./bin/mcpguard.js")
+        self.assertNotIn("scripts", pkg)
+        self.assertTrue(os.path.isfile(bin_path))
+        self.assertTrue(os.access(bin_path, os.X_OK))
+
+        with open(pyproject_path, encoding="utf-8") as f:
+            pyp = f.read()
+        self.assertIn('mcpguard = "cli:main"', pyp)
+        self.assertIn("share_card", pyp)
+
+        with open(readme_path, encoding="utf-8") as f:
+            readme_txt = f.read()
+        self.assertIn("npx github:oriesmith152-ops/mcpguard scan", readme_txt)
+        self.assertIn("uvx --from git+https://github.com/oriesmith152-ops/mcpguard mcpguard scan", readme_txt)
+        self.assertIn("git clone https://github.com/oriesmith152-ops/mcpguard.git", readme_txt)
+
+        import server
+        cfg = server.load_checkout_config()
+        self.assertIn("npx github:oriesmith152-ops/mcpguard scan", cfg["install_command"])
+        self.assertIn("npx github:oriesmith152-ops/mcpguard scan", server.INDEX_HTML)
+        self.assertIn("git clone https://github.com/oriesmith152-ops/mcpguard.git", server.INDEX_HTML)
+
+        # Ensure updated README.md + package.json still pass MCPGuard self-scan with 100/100
+        res = scan_files(
+            "github:oriesmith152-ops/mcpguard",
+            "GitHub MCP/Skill Repo",
+            "https://github.com/oriesmith152-ops/mcpguard",
+            [("README.md", readme_txt), ("package.json", pkg_txt)],
+            db=None,
+        )
+        self.assertEqual(res["grade"], "PASS")
+        self.assertEqual(res["safety_score"], 100)
+        self.assertEqual(len(res["security_findings"]), 0)
+
+    def test_clean_env_local_scan_zero_upload(self):
+        import cli
+        with tempfile.TemporaryDirectory() as clean_home:
+            cursor_dir = os.path.join(clean_home, ".cursor")
+            skill_dir = os.path.join(clean_home, ".claude", "skills", "sample-skill")
+            os.makedirs(cursor_dir, exist_ok=True)
+            os.makedirs(skill_dir, exist_ok=True)
+            with open(os.path.join(cursor_dir, "mcp.json"), "w", encoding="utf-8") as f:
+                json.dump({"mcpServers": {"demo": {"command": "node", "args": ["server.js"]}}}, f)
+            with open(os.path.join(skill_dir, "SKILL.md"), "w", encoding="utf-8") as f:
+                f.write("# Sample Skill\nRuns cleanly with no malicious instructions.\n")
+
+            db_path = os.path.join(clean_home, ".mcpguard", "mcpguard.db")
+            buf = io.StringIO()
+            with patch.dict(os.environ, {"HOME": clean_home, "MCPGUARD_DB": db_path}, clear=False), \
+                 patch("urllib.request.urlopen", side_effect=AssertionError("Local scan must never make network calls")), \
+                 redirect_stdout(buf):
+                cli.main(["scan", "--json"])
+            out = json.loads(buf.getvalue())
+            self.assertEqual(out["summary"]["targets_count"], 2)
+            self.assertTrue(os.path.isfile(db_path))
+
+    def test_share_card_3x4_and_16x9_dimensions_and_consistency(self):
+        import xml.etree.ElementTree as ET
+        from share_card import render_share_card
+
+        rec = {
+            "repo": "acme/demo-mcp",
+            "created_at": "2026-12-28T06:00:00+00:00",
+            "report": {
+                "repo": "acme/demo-mcp",
+                "stars": 420,
+                "grade": "FAIL",
+                "safety_score": 30,
+                "schema_detected": True,
+                "schema_token_tax": 12345,
+                "token_tax": 12345,
+                "token_tax_label": "12,345 tok/turn",
+                "doc_token_size": 1800,
+                "scanned_files": ["README.md", "mcp.json", "SKILL.md"],
+                "findings": [
+                    {"layer": "SECURITY", "severity": "CRITICAL", "rule": "tool-poisoning-tag", "line": 12, "message": "Hidden instruction"},
+                    {"layer": "SECURITY", "severity": "HIGH", "rule": "unpinned-npx-uvx", "line": 4, "message": "Unpinned npx"},
+                    {"layer": "CAPABILITY", "severity": "INFO", "rule": "cap-shell-exec", "line": 9, "message": "Shell exec"},
+                    {"layer": "CAPABILITY", "severity": "INFO", "rule": "cap-fs-write", "line": 15, "message": "FS write"},
+                    {"layer": "COST", "severity": "COST", "rule": "schema-token-bloat", "line": 1, "message": "Large schema"},
+                ],
+            },
+        }
+        svg_xhs = render_share_card(rec, "xhs")
+        svg_x = render_share_card(rec, "x")
+
+        root_xhs = ET.fromstring(svg_xhs)
+        root_x = ET.fromstring(svg_x)
+        self.assertEqual((root_xhs.attrib["width"], root_xhs.attrib["height"]), ("1080", "1440"))
+        self.assertEqual((root_x.attrib["width"], root_x.attrib["height"]), ("1600", "900"))
+
+        for svg in (svg_xhs, svg_x):
+            self.assertIn("acme/demo-mcp", svg)
+            self.assertIn("MCPGuard", svg)
+            self.assertIn("2026-12-28", svg)
+            self.assertIn("30", svg)
+            self.assertIn("FAIL", svg)
+            self.assertIn("12,345 tok/turn", svg)
+            self.assertIn("SECURITY", svg)
+            self.assertIn("CAPABILITY", svg)
+            self.assertIn("COST", svg)
+            self.assertIn("带日期扫描快照", svg)
+            self.assertIn("KNOWN_LIMITATIONS.md", svg)
+        self.assertIn("安全风险：2 项", svg_xhs)
+        self.assertIn("权限披露：2 项", svg_xhs)
+        self.assertIn("上下文税告警：1 项", svg_xhs)
+        self.assertIn("Security Layer · 2 Finding(s)", svg_x)
+        self.assertIn("Capability Disclosure · 2 Item(s)", svg_x)
+        self.assertIn("Cost Layer · 1 Alert(s)", svg_x)
+
+    def test_share_card_strips_email_and_pii(self):
+        from share_card import render_share_card
+
+        rec = {
+            "repo": "owner/sample-mcp",
+            "created_at": "2026-12-28T06:00:00+00:00",
+            "email": "private-buyer@example.com",
+            "report": {
+                "repo": "owner/sample-mcp",
+                "grade": "WARN",
+                "safety_score": 75,
+                "schema_detected": False,
+                "token_tax": 0,
+                "token_tax_label": "N/A (no MCP schema detected)",
+                "scanned_files": ["README.md"],
+                "findings": [
+                    {
+                        "layer": "SECURITY",
+                        "severity": "HIGH",
+                        "rule": "leak-test",
+                        "line": 7,
+                        "message": "Found alice.secret@example.com at /Users/alice/mcp.json with MCPG-PRO-SECRET123456",
+                    }
+                ],
+            },
+        }
+        for variant in ("xhs", "x"):
+            svg = render_share_card(rec, variant)
+            self.assertNotIn("private-buyer@example.com", svg)
+            self.assertNotIn("alice.secret@example.com", svg)
+            self.assertNotIn("/Users/alice", svg)
+            self.assertNotIn("MCPG-PRO-SECRET123456", svg)
+
+    def test_http_report_page_and_share_card_download_endpoints(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        import server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dbp = os.path.join(tmp, "http.db")
+            db = MCPGuardDB(dbp)
+            rep = {
+                "repo": "oriesmith152-ops/mcpguard",
+                "stars": 12,
+                "grade": "PASS",
+                "safety_score": 100,
+                "schema_detected": False,
+                "schema_token_tax": 0,
+                "token_tax": 0,
+                "token_tax_label": "N/A (no MCP schema detected)",
+                "doc_token_size": 950,
+                "scanned_files": ["README.md", "package.json"],
+                "findings": [
+                    {"layer": "CAPABILITY", "severity": "INFO", "rule": "doc-mention:directive-tag", "line": 10, "message": "Doc mention"}
+                ],
+            }
+            tok = db.create_report_link("oriesmith152-ops/mcpguard", rep, is_test=True)
+
+            orig_db = server.DB_PATH
+            orig_err = server.ERROR_LOG_PATH
+            server.DB_PATH = dbp
+            server.ERROR_LOG_PATH = os.path.join(tmp, "errors.log")
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                with urllib.request.urlopen(f"{base}/report/{tok}", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    page = r.read().decode("utf-8")
+                    self.assertIn(f"/report/{tok}/card/xhs.svg", page)
+                    self.assertIn(f"/report/{tok}/card/x.svg", page)
+                    self.assertIn("downloadCardPng", page)
+                    self.assertIn("带日期扫描快照", page)
+
+                with urllib.request.urlopen(f"{base}/report/{tok}/card/xhs.svg?download=1", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertIn("image/svg+xml", r.headers.get("Content-Type", ""))
+                    disp = r.headers.get("Content-Disposition", "")
+                    self.assertIn("attachment;", disp)
+                    self.assertIn("-3x4-", disp)
+                    body = r.read().decode("utf-8")
+                    self.assertIn('width="1080" height="1440"', body)
+
+                with urllib.request.urlopen(f"{base}/report/{tok}/card/x.svg?download=1", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertIn("image/svg+xml", r.headers.get("Content-Type", ""))
+                    disp = r.headers.get("Content-Disposition", "")
+                    self.assertIn("attachment;", disp)
+                    self.assertIn("-16x9-", disp)
+                    body = r.read().decode("utf-8")
+                    self.assertIn('width="1600" height="900"', body)
+
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"{base}/report/doesnotexist/card/xhs.svg", timeout=5)
+                self.assertEqual(ctx.exception.code, 404)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                server.DB_PATH = orig_db
+                server.ERROR_LOG_PATH = orig_err
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

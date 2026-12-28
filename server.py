@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """MCPGuard v2.2 Commercial Server — Synced 1:1 with Muse 72h Validation Pack + Auto UTM Funnel Tracking."""
 import argparse
+import html
 import json
 import os
 import re
@@ -11,6 +12,7 @@ from dodo_webhook import process_dodo_event, verify_standard_webhook
 from license import LicenseStore, issue_license_key
 from mailer import EmailSequenceManager
 from scanner import MCPGuardDB, render_svg_badge, run_full_scan, scan_github_repo, scan_text, to_sarif
+from share_card import extract_card_metrics, render_share_card, share_card_filename
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("MCPGUARD_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -68,7 +70,8 @@ def load_checkout_config():
         "cn_checkout_url": "https://afdian.com/item/fadbabc8028711f28415525400c8052f",
         "support_email": "oriesmith152@gmail.com",
         "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
-        "install_command": "pipx install mcpguard-cli && mcpguard scan",
+        "install_command": "npx github:oriesmith152-ops/mcpguard scan",
+        "uvx_install_command": "uvx --from git+https://github.com/oriesmith152-ops/mcpguard mcpguard scan",
         "activation_command": "mcpguard license --activate",
         "early_bird_deadline": "[EARLY_BIRD_DEADLINE]",
         "pro_price": "$29 early bird, then $39 one-time",
@@ -161,6 +164,17 @@ INDEX_HTML = r"""<!doctype html>
       <button class="btn btn-ghost" onclick="rescan()" data-i18n="localBtn">Scan local machine</button>
     </div>
     <div style="margin-top:10px;font-size:12px;color:var(--muted)" data-i18n="inputNote">Free summary. No installation. The online checker only reads the public repository you submit. For local configs and private code, use the open-source CLI—scans stay on your machine.</div>
+    <div style="margin-top:14px;background:#080e1f;border:1px solid #1e2d55;border-radius:12px;padding:12px 14px">
+      <div style="font-size:12px;font-weight:700;color:#7dd3fc;margin-bottom:8px" data-i18n="cliTitle">⚡ One-line local scan (zero clone · 100% local, zero upload)</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <code id="installCmdBox" style="flex:1;min-width:260px;padding:8px 10px;font-size:12.5px;border:1px solid #23325c">npx github:oriesmith152-ops/mcpguard scan</code>
+        <button class="btn btn-ghost" id="copyInstallBtn" onclick="copyInstallCmd()" data-i18n="copyBtn">Copy command</button>
+      </div>
+      <div style="margin-top:7px;font-size:11.5px;color:var(--muted);line-height:1.6">
+        <span data-i18n="cliAltPrefix">Python (uvx, zero clone):</span> <code id="uvxCmdBox">uvx --from git+https://github.com/oriesmith152-ops/mcpguard mcpguard scan</code> ·
+        <span data-i18n="cliClonePrefix">Or clone:</span> <code>git clone https://github.com/oriesmith152-ops/mcpguard.git &amp;&amp; cd mcpguard &amp;&amp; python3 cli.py scan</code>
+      </div>
+    </div>
     <div id="repoResult" style="margin-top:14px"></div>
   </section>
 
@@ -277,6 +291,8 @@ const COPY = {
     sub:'MCPGuard audits third-party MCP servers and AI skills for prompt injection, credential theft patterns, unsafe remote execution, silent post-install changes, and the hidden token cost of oversized tool schemas.',
     scanBtn:'Scan this repo', localBtn:'Scan local machine',
     inputNote:'Free summary. No installation. The online checker only reads the public repository you submit. For local configs and private code, use the open-source CLI—scans stay on your machine.',
+    cliTitle:'⚡ One-line local scan (zero clone · 100% local, zero upload)',
+    copyBtn:'Copy command', cliAltPrefix:'Python (uvx, zero clone):', cliClonePrefix:'Or clone:',
     p1:'42 local MCP/config/skill targets scanned in 0.12s', p2:'44,022 schema tokens found on one development machine',
     p3:'10 legitimate capabilities disclosed', p4:'1 unpinned remote dependency flagged · 0 false FAILs',
     pNote:'Measured on one heavily configured development machine. If all 44,022 schema tokens were loaded for 2,500 agent turns, that would be roughly 110 million tokens of schema overhead before the model does any useful work. Your setup will differ—measure it.',
@@ -302,6 +318,8 @@ const COPY = {
     sub:'MCPGuard 审计第三方 MCP Server 与 AI Skill 中的工具投毒、间接提示注入、窃密模式、危险远程执行、安装后静默篡改，以及臃肿工具 Schema 带来的隐藏 Token 成本。',
     scanBtn:'开始体检', localBtn:'扫描本机配置',
     inputNote:'免费查看概要分，无需安装。在线体检只读取你主动提交的公开仓库；本地配置与私有代码请使用开源 CLI，扫描全程在本机完成。',
+    cliTitle:'⚡ 一行命令扫描本机 MCP / Skill（免 git clone · 本地扫描零上传）',
+    copyBtn:'复制命令', cliAltPrefix:'Python 零 clone（uvx）：', cliClonePrefix:'或传统 clone：',
     p1:'42 个本地 MCP/Config/Skill，0.12 秒完成扫描', p2:'检出 44,022 Token 的 Schema 定义',
     p3:'10 项正常权限被如实披露', p4:'1 项未锁定版本远程依赖风险 · 该次测试零误报 FAIL',
     pNote:'数据来自一台重度配置的开发机。若 44,022 Token 的 Schema 被全量加载并运行 2,500 轮，仅定义本身就约消耗 1.1 亿 Token。你的实际消耗取决于客户端、工具选择与缓存机制——先测，再决定保留哪些工具。',
@@ -347,6 +365,8 @@ async function boot() {
   document.getElementById('cnProBuyBtn').href = cfg.cn_checkout_url;
   document.getElementById('teamBuyBtn').href = cfg.team_checkout_url;
   document.getElementById('ghLink').href = cfg.github_repo_url;
+  if (cfg.install_command) document.getElementById('installCmdBox').textContent = cfg.install_command;
+  if (cfg.uvx_install_command) document.getElementById('uvxCmdBox').textContent = cfg.uvx_install_command;
   document.getElementById('supportLink').href = 'mailto:' + cfg.support_email;
   document.getElementById('supportEmailTxt').textContent = cfg.support_email;
   const lic = await licRes.json();
@@ -402,15 +422,32 @@ async function scanRepo() {
       </div>
     </div>`;
 }
+async function copyInstallCmd() {
+  const txt = document.getElementById('installCmdBox').textContent.trim();
+  try { await navigator.clipboard.writeText(txt); } catch (e) {}
+  const btn = document.getElementById('copyInstallBtn');
+  btn.textContent = lang === 'zh' ? '已复制 ✅' : 'Copied ✅';
+  setTimeout(() => { btn.textContent = COPY[lang].copyBtn; }, 1800);
+}
 async function unlockFullReport() {
   const email = document.getElementById('leadEmail').value.trim();
-  const d = await (await fetch('/api/unlock-report', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email, repo:lastScannedRepo, utm_source:UTM})})).json();
+  const d = await (await fetch('/api/unlock-report', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email, repo:lastScannedRepo, utm_source:UTM, lang})})).json();
   if (d.error) { alert(d.error); return; }
   document.getElementById('emailGate').style.display = 'none';
   const r = d.report;
+  const repUrl = d.report_url || '';
+  const tokMatch = repUrl.match(/\/report\/([^/?#]+)/);
+  const tok = tokMatch ? tokMatch[1] : '';
+  const shareLinks = tok ? `
+    <div style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <a class="btn btn-pro" href="/report/${tok}" target="_blank">${lang === 'zh' ? '打开完整报告与分享图 →' : 'Open Report & Share Cards →'}</a>
+      <a class="btn btn-ghost" href="/report/${tok}/card/xhs.svg?download=1">${lang === 'zh' ? '下载小红书 3:4 分享图' : 'Download 3:4 Card (XHS)'}</a>
+      <a class="btn btn-ghost" href="/report/${tok}/card/x.svg?download=1">${lang === 'zh' ? '下载 X 16:9 分享图' : 'Download 16:9 Card (X)'}</a>
+    </div>` : '';
   document.getElementById('fullReportBox').innerHTML = `
-    <div style="color:var(--green);font-weight:700;margin-bottom:6px">✅ Full Line-by-Line Report Unlocked (files: ${r.scanned_files.join(', ')})</div>
-    ${r.findings.length ? r.findings.map(f => `<div style="margin:4px 0;font-size:12.5px"><span class="pill ${f.severity}">${f.layer}:${f.severity}</span> L${f.line} <strong>${f.rule}</strong> — ${f.message} <code>${f.evidence}</code></div>`).join('') : '<div style="color:var(--green)">✅ Zero security threats or warnings detected.</div>'}
+    <div style="color:var(--green);font-weight:700;margin-bottom:6px">✅ Full Line-by-Line Report Unlocked (files: ${(r.scanned_files || []).join(', ')})</div>
+    ${shareLinks}
+    ${(r.findings || []).length ? r.findings.map(f => `<div style="margin:4px 0;font-size:12.5px"><span class="pill ${f.severity}">${f.layer}:${f.severity}</span> L${f.line} <strong>${f.rule}</strong> — ${f.message} <code>${f.evidence}</code></div>`).join('') : '<div style="color:var(--green)">✅ Zero security threats or warnings detected.</div>'}
   `;
 }
 async function activateLic() {
@@ -431,11 +468,14 @@ boot();
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra_headers=None):
         raw = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(raw)))
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -519,7 +559,9 @@ class Handler(BaseHTTPRequestHandler):
 </body></html>"""
             self._send(200, body, "text/html; charset=utf-8")
         elif p.startswith("/report/"):
-            tok = p[len("/report/"):].strip("/")
+            rest = p[len("/report/"):].strip("/")
+            parts = rest.split("/")
+            tok = parts[0] if parts else ""
             rec = MCPGuardDB(DB_PATH).get_report_by_token(tok)
             if not rec:
                 eid = log_server_error("REPORT_NOT_FOUND", f"token={tok}")
@@ -531,19 +573,140 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self._send(404, html_404, "text/html; charset=utf-8")
                 return
+
+            # Shareable card endpoints: /report/<token>/card/xhs.svg (3:4) and /report/<token>/card/x.svg (16:9)
+            if len(parts) == 3 and parts[1] == "card" and parts[2] in ("xhs.svg", "3x4.svg", "x.svg", "16x9.svg"):
+                variant = "xhs" if parts[2] in ("xhs.svg", "3x4.svg") else "x"
+                svg = render_share_card(rec, variant)
+                m = extract_card_metrics(rec)
+                headers = {"Cache-Control": "no-store"}
+                if qs.get("download", ["0"])[0] == "1":
+                    fname = share_card_filename(m["repo"], variant, m["scan_date"], ext="svg")
+                    headers["Content-Disposition"] = f'attachment; filename="{fname}"'
+                self._send(200, svg, "image/svg+xml; charset=utf-8", extra_headers=headers)
+                return
+
+            if len(parts) != 1:
+                self._send(404, json.dumps({"error": "not found"}))
+                return
+
             rep = rec["report"]
+            m = extract_card_metrics(rec)
+            repo_esc = html.escape(m["repo"], quote=True)
+            date_esc = html.escape(m["scan_date"], quote=True)
+            tax_esc = html.escape(m["token_tax_label"], quote=True)
+            xhs_png_name = html.escape(share_card_filename(m["repo"], "xhs", m["scan_date"], ext="png"), quote=True)
+            x_png_name = html.escape(share_card_filename(m["repo"], "x", m["scan_date"], ext="png"), quote=True)
             items = "".join(
-                f"<li><strong>[{f['layer']}:{f['severity']}]</strong> L{f.get('line',0)} <code>{f['rule']}</code> — {f['message']}</li>"
+                f"<li><span class='pill {html.escape(str(f.get('severity','INFO')), quote=True)}'>"
+                f"{html.escape(str(f.get('layer','INFO')), quote=True)}:{html.escape(str(f.get('severity','INFO')), quote=True)}</span> "
+                f"L{int(f.get('line', 0) or 0)} <code>{html.escape(str(f.get('rule','')), quote=True)}</code> — "
+                f"{html.escape(str(f.get('message','')), quote=True)}</li>"
                 for f in rep.get("findings", [])
-            ) or "<li>Clean — No findings</li>"
-            html_rep = (
-                "<!doctype html><html><body style='max-width:860px;margin:40px auto;font-family:-apple-system,sans-serif;line-height:1.6;padding:0 16px'>"
-                f"<h1>MCPGuard Line-by-Line Report: {rec['repo']}</h1>"
-                f"<p>Scanned at {rec['created_at'][:19]} · Grade: <strong>{rep.get('grade')} ({rep.get('safety_score')}/100)</strong> · Schema Token Tax: <strong>{rep.get('token_tax_label', rep.get('token_tax', 0))}</strong>"
-                + (f" · Docs Volume: {rep.get('doc_token_size', 0):,} tok" if rep.get("doc_token_size") else "")
-                + "</p>"
-                f"<ul>{items}</ul><p><a href='/limitations'>KNOWN_LIMITATIONS.md</a> · <a href='/'>Run another scan</a></p></body></html>"
-            )
+            ) or "<li style='color:#86efac'>✅ Clean — No findings in scanned public files</li>"
+            doc_vol = f" · Docs Volume: {m['doc_token_size']:,} tok" if m["doc_token_size"] else ""
+            html_rep = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MCPGuard Report: {repo_esc}</title>
+<style>
+  body{{margin:0;background:#070c1a;color:#eef2ff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.6}}
+  .wrap{{max-width:980px;margin:0 auto;padding:28px 18px 72px}}
+  .card{{background:#10182f;border:1px solid #23325c;border-radius:16px;padding:20px;margin-bottom:18px}}
+  .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:14px 0}}
+  .metric{{background:#080e1f;border:1px solid #1e2d55;border-radius:12px;padding:12px 14px}}
+  .share-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;margin-top:14px}}
+  .share-box{{background:#080e1f;border:1px solid #26396b;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}}
+  .share-box img{{width:100%;height:auto;border-radius:10px;border:1px solid #1e2d55;background:#070c1a}}
+  .btn{{background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;border:none;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;gap:6px}}
+  .btn-pro{{background:linear-gradient(135deg,#7c3aed,#db2777)}}
+  .btn-ghost{{background:#142040;border:1px solid #23325c}}
+  .pill{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}}
+  .PASS{{background:rgba(34,197,94,.16);color:#86efac}} .WARN{{background:rgba(245,158,11,.18);color:#fcd34d}} .FAIL,.CRITICAL{{background:rgba(239,68,68,.22);color:#fca5a5}} .HIGH,.COST{{background:rgba(245,158,11,.2);color:#fde68a}} .INFO{{background:rgba(56,189,248,.18);color:#7dd3fc}}
+  code{{background:#060a16;padding:2px 6px;border-radius:6px;color:#93c5fd;font-size:12px}}
+  a{{color:#93c5fd}} ul{{padding-left:18px}} li{{margin:8px 0;font-size:13.5px}}
+</style></head><body><div class="wrap">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <h1 style="margin:0;font-size:24px">🛡️ MCPGuard Report: {repo_esc}</h1>
+      <span class="pill {m['grade']}">{m['grade']} · Safety {m['safety_score']}/100</span>
+    </div>
+    <p style="color:#94a3b8;font-size:13px;margin:8px 0 0">Scanned at {html.escape(rec['created_at'][:19], quote=True)} ({date_esc}) · Schema Token Tax: <strong style="color:#fde68a">{tax_esc}</strong>{doc_vol}</p>
+    <div class="grid">
+      <div class="metric"><div style="font-size:12px;color:#94a3b8">🔴 Security</div><div style="font-size:22px;font-weight:800;color:#fca5a5">{m['security_count']}</div></div>
+      <div class="metric"><div style="font-size:12px;color:#94a3b8">🔵 Capability</div><div style="font-size:22px;font-weight:800;color:#7dd3fc">{m['capability_count']}</div></div>
+      <div class="metric"><div style="font-size:12px;color:#94a3b8">🟡 Cost Alerts</div><div style="font-size:22px;font-weight:800;color:#fde68a">{m['cost_count']}</div></div>
+      <div class="metric"><div style="font-size:12px;color:#94a3b8">📄 Audited Files</div><div style="font-size:22px;font-weight:800">{m['files_count']}</div></div>
+    </div>
+    <div style="font-size:12px;color:#fbbf24;background:#080e1f;border:1px solid #26396b;border-radius:10px;padding:10px 12px">
+      ⚠ 带日期扫描快照（{date_esc}），非“认证安全”担保 · Dated static scan snapshot — not a safety certification. See <a href="/limitations">KNOWN_LIMITATIONS.md</a>.
+    </div>
+  </div>
+
+  <div class="card" id="shareCards">
+    <h2 style="margin:0 0 6px;font-size:18px">📸 下载扫描结果分享图 / Download Share Cards</h2>
+    <div style="font-size:12.5px;color:#94a3b8">图上不含任何用户邮箱或个人信息；包含分数、Security / Capability / Cost 三层结果、Token Tax、扫描日期与 MCPGuard 标识（带日期扫描快照，非认证安全）。</div>
+    <div class="share-grid">
+      <div class="share-box">
+        <div style="font-weight:700;font-size:14px">小红书 3:4 竖版卡片 (1080×1440)</div>
+        <img id="cardImgXhs" src="/report/{tok}/card/xhs.svg" alt="MCPGuard 3:4 Share Card" />
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-pro" onclick="downloadCardPng('/report/{tok}/card/xhs.svg', 1080, 1440, '{xhs_png_name}')">下载 3:4 PNG</button>
+          <a class="btn btn-ghost" href="/report/{tok}/card/xhs.svg?download=1">下载 3:4 SVG</a>
+        </div>
+      </div>
+      <div class="share-box">
+        <div style="font-weight:700;font-size:14px">X / Twitter 16:9 横版卡片 (1600×900)</div>
+        <img id="cardImgX" src="/report/{tok}/card/x.svg" alt="MCPGuard 16:9 Share Card" />
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" onclick="downloadCardPng('/report/{tok}/card/x.svg', 1600, 900, '{x_png_name}')">Download 16:9 PNG</button>
+          <a class="btn btn-ghost" href="/report/{tok}/card/x.svg?download=1">Download 16:9 SVG</a>
+        </div>
+      </div>
+    </div>
+    <div id="dlStatus" style="margin-top:8px;font-size:12px;color:#86efac"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin:0 0 10px;font-size:18px">🔍 逐行审计明细 / Line-by-Line Findings</h2>
+    <ul>{items}</ul>
+  </div>
+
+  <p style="font-size:13px"><a href="/limitations">KNOWN_LIMITATIONS.md</a> · <a href="/">← Run another scan / 本地一键扫描</a></p>
+</div>
+<script>
+async function downloadCardPng(svgUrl, width, height, filename) {{
+  const status = document.getElementById('dlStatus');
+  try {{
+    const res = await fetch(svgUrl);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const svgText = await res.text();
+    const blob = new Blob([svgText], {{type: 'image/svg+xml;charset=utf-8'}});
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {{
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(pngBlob => {{
+        if (!pngBlob) {{ location.href = svgUrl + '?download=1'; return; }}
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(pngBlob);
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        status.textContent = '✅ 已导出 PNG：' + filename;
+      }}, 'image/png');
+    }};
+    img.onerror = () => {{ URL.revokeObjectURL(url); location.href = svgUrl + '?download=1'; }};
+    img.src = url;
+  }} catch (e) {{
+    location.href = svgUrl + '?download=1';
+  }}
+}}
+</script></body></html>"""
             self._send(200, html_rep, "text/html; charset=utf-8")
         elif p == "/api/health":
             try:

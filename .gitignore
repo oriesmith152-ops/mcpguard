@@ -10,3 +10,6 @@ __pycache__/
 *.key
 *.command
 .DS_Store
+build/
+dist/
+*.egg-info/

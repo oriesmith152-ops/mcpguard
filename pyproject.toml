@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcpguard-cli"
-version = "2.0.0"
+version = "2.4.0"
 description = "Security firewall, rug-pull drift detector & token-tax auditor for MCP servers and AI Skills."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -13,3 +13,6 @@ keywords = ["mcp", "security", "ai-agents", "prompt-injection", "token-optimizat
 
 [project.scripts]
 mcpguard = "cli:main"
+
+[tool.setuptools]
+py-modules = ["cli", "scanner", "license", "server", "mailer", "dodo_webhook", "share_card"]

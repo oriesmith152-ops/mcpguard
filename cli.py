@@ -9,7 +9,12 @@ from license import LicenseStore
 from scanner import MCPGuardDB, run_full_scan, scan_github_repo, scan_text, to_sarif
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_DB = os.path.join(BASE_DIR, "data", "mcpguard.db")
+_ENV_DATA_DIR = os.environ.get("MCPGUARD_DATA_DIR", "").strip()
+DEFAULT_DB = (
+    os.path.join(_ENV_DATA_DIR, "mcpguard.db")
+    if _ENV_DATA_DIR
+    else os.path.join(os.path.expanduser("~"), ".mcpguard", "mcpguard.db")
+)
 
 
 def export_markdown(rep, out_path):
@@ -30,10 +35,10 @@ def export_markdown(rep, out_path):
         f.write("\n".join(lines) + "\n")
 
 
-def main():
-    p = argparse.ArgumentParser(description="MCPGuard v2.2 CLI: 3-Layer MCP & AI Skill Auditor.")
+def main(argv=None):
+    p = argparse.ArgumentParser(description="MCPGuard v2.4 CLI: 3-Layer MCP & AI Skill Auditor (100% local, zero upload).")
     p.add_argument("--db", default=os.environ.get("MCPGUARD_DB", DEFAULT_DB), help="SQLite DB path")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
 
     ps = sub.add_parser("scan", help="Scan local MCP servers, configs, and skills")
     ps.add_argument("--fail-score", type=int, default=101, help="Exit 2 if max risk_score >= threshold")
@@ -52,7 +57,16 @@ def main():
     pl = sub.add_parser("license", help="Activate or inspect offline Pro/Team license")
     pl.add_argument("--activate", default=None)
 
-    args = p.parse_args()
+    raw_args = sys.argv[1:] if argv is None else list(argv)
+    if not raw_args:
+        raw_args = ["scan"]
+    args = p.parse_args(raw_args)
+    if not args.cmd:
+        args.cmd = "scan"
+        args.fail_score = 101
+        args.json = False
+        args.sarif = None
+        args.export_md = None
     if args.cmd == "scan":
         rep = run_full_scan(args.db)
         if args.sarif:
@@ -66,7 +80,7 @@ def main():
             print(json.dumps(rep, ensure_ascii=False, indent=2))
         else:
             s = rep["summary"]
-            print(f"# MCPGuard v2.2 Audit ({rep['rules_count']} rules | {rep['scanned_at'][:19]})")
+            print(f"# MCPGuard v2.4 Local Audit ({rep['rules_count']} rules | {rep['scanned_at'][:19]} | 100% local, zero upload)")
             print(f"- Targets: {s['targets_count']} | Security: {s['security_findings']} | Capabilities: {s['capability_notes']} | MCP Token Tax: {s['mcp_schema_token_tax']:,} tok/turn")
         if rep["summary"]["max_risk_score"] >= args.fail_score:
             sys.exit(2)

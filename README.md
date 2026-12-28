@@ -14,12 +14,26 @@ MCPGuard is a zero-dependency, local-first security firewall and token-tax audit
 - **Public GitHub Repo Scanner & README Badges**: Paste any `owner/repo` URL, get a 0–100 Safety Score + embeddable SVG badge.
 - **GitHub Actions CI Gate (`action.yml` + SARIF 2.1.0)**: Block risky MCP configs in Pull Requests automatically.
 
-## Quick Start
+## Quick Start (Zero-Clone One-Liner · 100% Local, Zero Upload)
+
+All local scans run entirely on your machine — **zero code, secrets, or local configs are ever uploaded**.
+
 ```bash
-# Scan your local machine (Antigravity / Claude / Cursor / Codex)
+# Option 1 (Recommended — Node/npx, zero clone):
+npx github:oriesmith152-ops/mcpguard scan
+
+# Option 2 (Python/uvx, zero clone):
+uvx --from git+https://github.com/oriesmith152-ops/mcpguard mcpguard scan
+```
+
+### Alternative: Clone & Run Locally
+```bash
+git clone https://github.com/oriesmith152-ops/mcpguard.git && cd mcpguard
+
+# Scan your local machine (Antigravity / Claude Code / Cursor / Codex)
 python3 cli.py scan
 
-# Audit any GitHub MCP repo before installing
+# Audit any public GitHub MCP repo before installing
 python3 cli.py scan-repo modelcontextprotocol/servers
 
 # Launch Web Dashboard & Public Scanner (http://127.0.0.1:8787)

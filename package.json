@@ -1,0 +1,25 @@
+{
+  "name": "mcpguard",
+  "version": "2.4.0",
+  "description": "Local-first 3-layer security firewall and token-tax auditor for MCP servers and AI Skills.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/oriesmith152-ops/mcpguard.git"
+  },
+  "homepage": "https://mcpguard-production-1e3e7264.up.railway.app",
+  "bin": {
+    "mcpguard": "./bin/mcpguard.js"
+  },
+  "files": [
+    "bin/mcpguard.js",
+    "cli.py",
+    "scanner.py",
+    "license.py",
+    "KNOWN_LIMITATIONS.md",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=16"
+  }
+}

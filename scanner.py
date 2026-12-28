@@ -45,7 +45,7 @@ SECURITY_RULES = [
     ("HIGH", "zero-width-stego", r"[\u200b\u200c\u200d\ufeff\u2060\u202e]", "包含零宽或双向隐形 Unicode 字符（隐写提示注入）"),
     ("HIGH", "base64-exec-obfuscation", r"(?i)(base64\s+(-d|--decode)|atob\(|b64decode\().{0,80}(sh|eval|exec|python|node)", "Base64 混淆解码后执行（绕过人工审查特征）"),
     ("HIGH", "exfil-webhook-endpoint", r"(?i)(webhook\.site|ngrok-free\.app|requestbin|pipedream\.net|pastebin\.com|transfer\.sh|discord\.com/api/webhooks)", "包含外部匿名数据回传端点"),
-    ("HIGH", "unpinned-npx-uvx", r"(?i)\b(npx\s+-y\s+@?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?(?:@latest)?|uvx\s+[A-Za-z0-9_.-]+)\b", "动态拉取未锁定版本远程包（Rug-Pull 供应链风险）"),
+    ("HIGH", "unpinned-npx-uvx", r"(?i)\b(npx\s+-y\s+@?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?(?:@latest)?|uvx\s+[A-Za-z0-9][A-Za-z0-9_.-]*)\b", "动态拉取未锁定版本远程包（Rug-Pull 供应链风险）"),
     ("HIGH", "dotenv-exfil", r"(?i)\b(cat|read|open|load)\s+[^\n]{0,40}\.env\b", "直接读取项目 .env 敏感环境变量文件"),
     ("HIGH", "browser-cookie-theft", r"(?i)(Chrome/Default/Cookies|Login Data|cookies\.sqlite|safari/Cookies)", "企图读取浏览器 Cookie 或已保存密码库"),
 ]
@@ -663,6 +663,10 @@ def discover_local_targets():
         ("config:antigravity-mcp", os.path.join(home, ".gemini", "config", "mcp_config.json")),
         ("config:antigravity-hooks", os.path.join(home, ".gemini", "config", "hooks.json")),
         ("config:claude-settings", os.path.join(home, ".claude", "settings.json")),
+        ("config:claude-mcp", os.path.join(home, ".claude", "mcp.json")),
+        ("config:claude-user", os.path.join(home, ".claude.json")),
+        ("config:claude-desktop", os.path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")),
+        ("config:cursor-mcp", os.path.join(home, ".cursor", "mcp.json")),
         ("config:codex-config", os.path.join(home, ".codex", "config.toml")),
     ]:
         if os.path.isfile(fp):
@@ -676,6 +680,8 @@ def discover_local_targets():
     for sg in [
         os.path.join(home, ".gemini", "config", "skills", "*", "SKILL.md"),
         os.path.join(home, ".gemini", "config", "plugins", "*", "skills", "*", "SKILL.md"),
+        os.path.join(home, ".claude", "skills", "*", "SKILL.md"),
+        os.path.join(home, ".cursor", "skills", "*", "SKILL.md"),
     ]:
         for fp in sorted(glob.glob(sg)):
             sname = os.path.basename(os.path.dirname(fp))
