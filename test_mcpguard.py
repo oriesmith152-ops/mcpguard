@@ -7,10 +7,15 @@
 import base64
 import hashlib
 import hmac
+import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
+import urllib.error
+from contextlib import redirect_stdout
+from unittest.mock import patch
 
 from dodo_webhook import (
     DodoWebhookStore,
@@ -26,6 +31,7 @@ from license import (
     issue_license_key,
     verify_license_key,
 )
+from mailer import BREVO_API_URL, EmailSequenceManager
 from scanner import MCPGuardDB, render_svg_badge, run_full_scan, scan_files, scan_text, to_sarif
 
 
@@ -322,6 +328,110 @@ class TestDodoPaymentsWebhook(unittest.TestCase):
             else: os.environ.pop("MCPGUARD_LICENSE_PRIVATE_KEY", None)
             if old_pid is not None: os.environ["DODO_PRO_PRODUCT_ID"] = old_pid
             else: os.environ.pop("DODO_PRO_PRODUCT_ID", None)
+
+
+class TestBrevoMailerAndLogging(unittest.TestCase):
+    FAKE_BREVO_KEY = "xkeysib-test-secret-do-not-log-1234567890"
+    FAKE_LICENSE = "MCPG-PRO-eyJ2IjoyfQ.FakeEd25519SignatureTokenShouldNeverLog"
+
+    class _FakeResp:
+        status = 201
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"messageId":"<m1@brevo>"}'
+
+    def test_brevo_api_success_and_headers(self):
+        captured = {}
+        def fake_urlopen(req, timeout=10):
+            captured["url"] = req.full_url
+            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+            captured["body"] = json.loads(req.data.decode("utf-8"))
+            return self._FakeResp()
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"BREVO_API_KEY": self.FAKE_BREVO_KEY, "SMTP_FROM": "oriesmith152@gmail.com"}, clear=False), \
+             patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            dbp = os.path.join(tmp, "m.db")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                res = EmailSequenceManager(dbp).enqueue_sequence(
+                    "user@gmail.com", "org/repo", "https://example.com/r/1", "https://example.com/buy", "2027-01-01", is_test=False
+                )
+            self.assertEqual(res["immediate_dispatch"]["dispatched"], 1)
+            self.assertEqual(captured["url"], BREVO_API_URL)
+            self.assertEqual(captured["headers"]["api-key"], self.FAKE_BREVO_KEY)
+            self.assertEqual(captured["body"]["sender"], {"name": "MCPGuard", "email": "oriesmith152@gmail.com"})
+            self.assertEqual(captured["body"]["to"], [{"email": "user@gmail.com"}])
+            with sqlite3.connect(dbp) as c:
+                st = c.execute("SELECT status FROM email_queue WHERE step='email_1'").fetchone()[0]
+            self.assertEqual(st, "sent_brevo_api")
+            self.assertIn("channel=brevo_api outcome=sent detail=HTTP_201", buf.getvalue())
+            self.assertNotIn(self.FAKE_BREVO_KEY, buf.getvalue())
+
+    def test_brevo_api_failure_observable_and_retryable(self):
+        def fail_once(req, timeout=10):
+            raise urllib.error.HTTPError(BREVO_API_URL, 401, "Unauthorized", {}, None)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"BREVO_API_KEY": self.FAKE_BREVO_KEY}, clear=False):
+            dbp = os.path.join(tmp, "m2.db")
+            mgr = EmailSequenceManager(dbp)
+            buf = io.StringIO()
+            with patch("urllib.request.urlopen", side_effect=fail_once), redirect_stdout(buf):
+                res = mgr.enqueue_license_delivery("buyer@gmail.com", "PRO", self.FAKE_LICENSE, is_test=False)
+            self.assertEqual(res["dispatch"]["failed"], 1)
+            rows = mgr.list_queue_summary()
+            self.assertEqual(rows[0]["status"], "failed")
+            self.assertIn("HTTPError:401", rows[0]["error_msg"])
+            self.assertEqual(rows[0]["recipient_domain"], "gmail.com")
+
+            # Now retry succeeds when Brevo recovers
+            with patch("urllib.request.urlopen", return_value=self._FakeResp()), redirect_stdout(buf):
+                ret = mgr.retry_failed(queue_id=rows[0]["id"])
+            self.assertEqual(ret["dispatched"], 1)
+            rows2 = mgr.list_queue_summary()
+            self.assertEqual(rows2[0]["status"], "sent_brevo_api")
+            self.assertEqual(rows2[0]["retry_count"], 1)
+
+    def test_test_order_license_delivery_uses_real_brevo_transport_and_keeps_is_test(self):
+        called = []
+        def fake_open(req, timeout=10):
+            called.append(req.full_url)
+            return self._FakeResp()
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"BREVO_API_KEY": self.FAKE_BREVO_KEY}, clear=False), \
+             patch("urllib.request.urlopen", side_effect=fake_open):
+            dbp = os.path.join(tmp, "m3.db")
+            mgr = EmailSequenceManager(dbp)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                res = mgr.enqueue_license_delivery("tester@gmail.com", "PRO", self.FAKE_LICENSE, is_test=True)
+            self.assertEqual(called, [BREVO_API_URL])
+            self.assertEqual(res["dispatch"]["dispatched"], 1)
+            summary = mgr.list_queue_summary()[0]
+            self.assertEqual(summary["status"], "sent_brevo_api")
+            self.assertTrue(summary["is_test"])
+
+    def test_failure_logs_never_leak_keys_passwords_or_body(self):
+        secret_err = RuntimeError(f"failed with {self.FAKE_BREVO_KEY} and {self.FAKE_LICENSE}")
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"BREVO_API_KEY": self.FAKE_BREVO_KEY, "SMTP_PASS": "xsmtpsib-supersecret"}, clear=False), \
+             patch("urllib.request.urlopen", side_effect=secret_err):
+            dbp = os.path.join(tmp, "m4.db")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                EmailSequenceManager(dbp).enqueue_license_delivery("buyer@gmail.com", "PRO", self.FAKE_LICENSE, is_test=True)
+            stdout_log = buf.getvalue()
+            err_log_path = os.path.join(tmp, "errors.log")
+            file_log = open(err_log_path, encoding="utf-8").read()
+            q_err = EmailSequenceManager(dbp).list_queue_summary()[0]["error_msg"]
+            for blob in (stdout_log, file_log, q_err):
+                self.assertNotIn(self.FAKE_BREVO_KEY, blob)
+                self.assertNotIn(self.FAKE_LICENSE, blob)
+                self.assertNotIn("xsmtpsib-supersecret", blob)
+                self.assertNotIn("Thank you for purchasing", blob)
+                self.assertNotIn("buyer@gmail.com", blob)
 
 
 if __name__ == "__main__":

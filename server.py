@@ -564,6 +564,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             inc = qs.get("include_test", ["0"])[0] == "1"
             self._send(200, json.dumps(MCPGuardDB(DB_PATH).utm_funnel_summary(include_test=inc), ensure_ascii=False))
+        elif p == "/api/admin/email-queue":
+            if not _is_admin_authorized(self.headers):
+                self._send(401, json.dumps({"error": "Unauthorized"}))
+                return
+            self._send(200, json.dumps(EmailSequenceManager(DB_PATH).list_queue_summary(), ensure_ascii=False))
         elif p == "/api/scan":
             self._send(200, json.dumps(run_full_scan(DB_PATH), ensure_ascii=False))
         elif p == "/api/sarif":
@@ -609,6 +614,13 @@ class Handler(BaseHTTPRequestHandler):
         d = self._json_body()
         if p == "/api/scan":
             self._send(200, json.dumps(run_full_scan(DB_PATH), ensure_ascii=False))
+        elif p == "/api/admin/retry-emails":
+            if not _is_admin_authorized(self.headers):
+                self._send(401, json.dumps({"error": "Unauthorized"}))
+                return
+            qid = d.get("queue_id")
+            res = EmailSequenceManager(DB_PATH).retry_failed(queue_id=qid)
+            self._send(200, json.dumps({"ok": True, "retry": res}, ensure_ascii=False))
         elif p == "/api/utm-event":
             MCPGuardDB(DB_PATH).log_utm_event(
                 d.get("event", "custom"),

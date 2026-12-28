@@ -1,12 +1,24 @@
 #!/usr/bin/env python3
-"""MCPGuard Automated 3-Email Sequence Engine (0h Report, +48h Early-Bird, +5d Unpaid-Only).
-Safe by default: writes to local SQLite queue & outbox unless SMTP_ENABLED=1 AND SMTP_HOST is set."""
+"""MCPGuard Automated Email Engine:
+- Primary transport: Brevo HTTPS Transactional API (`POST https://api.brevo.com/v3/smtp/email`) via `BREVO_API_KEY`.
+- Fallback transport: SMTP STARTTLS when `BREVO_API_KEY` is unset and `SMTP_ENABLED=1` + `SMTP_HOST` are set.
+- Local outbox fallback: only when neither Brevo API nor SMTP is configured.
+- Test-order license deliveries (`is_test=True`) DO send via real transport when configured while staying tagged `is_test=1`.
+- Strict secret-free logging: logs queue_id, step, recipient_domain, channel, http_status/exc_type — NEVER logs keys/passwords/body.
+"""
 import json
 import os
+import re
 import smtplib
 import sqlite3
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+DEFAULT_SENDER_EMAIL = "oriesmith152@gmail.com"
+DEFAULT_SENDER_NAME = "MCPGuard"
 
 TEMPLATES = {
     "en": {
@@ -62,6 +74,78 @@ TEMPLATES = {
     },
 }
 
+_REDACT_PAT = re.compile(r"(MCPG-(?:PRO|TEAM)-[A-Za-z0-9_.\-]+|xkeysib-[A-Za-z0-9\-]+|xsmtpsib-[A-Za-z0-9\-]+|whsec_[A-Za-z0-9+/=]+)")
+
+
+def _recipient_domain(email: str) -> str:
+    em = (email or "").strip().lower()
+    return em.split("@", 1)[1] if "@" in em else "unknown"
+
+
+def _sanitize_err(exc: Exception) -> str:
+    cls = type(exc).__name__
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTPError:{exc.code}"
+    msg = _REDACT_PAT.sub("[REDACTED]", str(exc))[:140]
+    return f"{cls}: {msg}" if msg else cls
+
+
+def _log_mail_event(db_path: str, qid: int, step: str, email: str, channel: str, outcome: str, detail: str, is_test: bool):
+    """Structured app log — strictly excludes license keys, API keys, SMTP passwords, and email body."""
+    ts = datetime.now(timezone.utc).isoformat()
+    domain = _recipient_domain(email)
+    safe_detail = _REDACT_PAT.sub("[REDACTED]", str(detail))[:120]
+    line = (
+        f"[MAIL] ts={ts} queue_id={qid} step={step} domain={domain} "
+        f"channel={channel} outcome={outcome} detail={safe_detail} is_test={int(bool(is_test))}"
+    )
+    print(line, flush=True)
+    if outcome == "failed":
+        try:
+            err_log = os.path.join(os.path.dirname(os.path.abspath(db_path)), "errors.log")
+            with open(err_log, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except Exception:
+            pass
+
+
+def _send_via_brevo_api(api_key: str, sender_email: str, to_email: str, subject: str, text_body: str, timeout: int = 10) -> int:
+    payload = json.dumps({
+        "sender": {"name": DEFAULT_SENDER_NAME, "email": sender_email},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "textContent": text_body,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        BREVO_API_URL,
+        data=payload,
+        headers={
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "MCPGuard/2.3",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return int(getattr(resp, "status", 201))
+
+
+def _send_via_smtp(sender_email: str, to_email: str, subject: str, text_body: str, timeout: int = 10) -> str:
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"{DEFAULT_SENDER_NAME} <{sender_email}>"
+    msg["To"] = to_email
+    msg.set_content(text_body)
+    host = os.environ["SMTP_HOST"]
+    port = int(os.environ.get("SMTP_PORT", "587"))
+    with smtplib.SMTP(host, port, timeout=timeout) as s:
+        s.starttls()
+        if os.environ.get("SMTP_USER"):
+            s.login(os.environ["SMTP_USER"], os.environ.get("SMTP_PASS", ""))
+        s.send_message(msg)
+    return f"SMTP_OK:{port}"
+
 
 class EmailSequenceManager:
     def __init__(self, db_path, outbox_dir=None):
@@ -81,6 +165,7 @@ class EmailSequenceManager:
                     status TEXT NOT NULL DEFAULT 'queued',
                     only_if_unpaid INTEGER NOT NULL DEFAULT 0,
                     is_test INTEGER NOT NULL DEFAULT 0,
+                    retry_count INTEGER NOT NULL DEFAULT 0,
                     error_msg TEXT DEFAULT '',
                     sent_at TEXT DEFAULT ''
                 )
@@ -93,6 +178,10 @@ class EmailSequenceManager:
                     paid_at TEXT NOT NULL
                 )
             """)
+            try:
+                c.execute("ALTER TABLE email_queue ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0")
+            except Exception:
+                pass
 
     def enqueue_sequence(self, email, repo_name, report_url, checkout_url, deadline, lang="en", is_test=False):
         lang = "zh" if lang == "zh" else "en"
@@ -118,12 +207,11 @@ class EmailSequenceManager:
                     (email.strip().lower(), lang, step, subj_t.format(**ctx), body_t.format(**ctx), sched.isoformat(), only_unpaid, int(bool(is_test))),
                 )
                 ids.append(cur.lastrowid)
-        # Immediately process due email_1 into outbox (or real SMTP only if explicitly enabled)
         res = self.process_due(force_smtp_fail=False)
         return {"queued_ids": ids, "immediate_dispatch": res}
 
-    def enqueue_license_delivery(self, email, tier, license_key, support_email="oriesmith152@gmail.com", is_test=False):
-        """Queue and immediately dispatch Ed25519 Pro/Team license delivery email."""
+    def enqueue_license_delivery(self, email, tier, license_key, support_email=DEFAULT_SENDER_EMAIL, is_test=False):
+        """Queue and immediately dispatch Ed25519 Pro/Team license delivery email (including test orders)."""
         now = datetime.now(timezone.utc).isoformat()
         subj = f"Your MCPGuard {tier} License Key"
         body = (
@@ -152,9 +240,44 @@ class EmailSequenceManager:
             c.execute("INSERT OR REPLACE INTO paid_emails (email, tier, is_test, paid_at) VALUES (?, ?, ?, ?)", (em, tier, int(bool(is_test)), now))
             c.execute("UPDATE email_queue SET status='cancelled_paid' WHERE email=? AND only_if_unpaid=1 AND status='queued'", (em,))
 
+    def retry_failed(self, queue_id=None):
+        """Re-queue failed deliveries (specific queue_id or all failed rows) and attempt immediate send."""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(self.db_path) as c:
+            if queue_id is not None:
+                c.execute(
+                    "UPDATE email_queue SET status='queued', send_after=?, retry_count=retry_count+1 WHERE id=? AND status='failed'",
+                    (now_iso, int(queue_id)),
+                )
+            else:
+                c.execute(
+                    "UPDATE email_queue SET status='queued', send_after=?, retry_count=retry_count+1 WHERE status='failed'",
+                    (now_iso,),
+                )
+        return self.process_due(now_iso=now_iso)
+
+    def list_queue_summary(self, limit=50):
+        """Safe admin overview (never exposes email body or license keys)."""
+        with sqlite3.connect(self.db_path) as c:
+            rows = c.execute(
+                "SELECT id, step, email, status, retry_count, error_msg, is_test, sent_at FROM email_queue ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "id": r[0], "step": r[1], "recipient_domain": _recipient_domain(r[2]),
+                "status": r[3], "retry_count": r[4], "error_msg": r[5],
+                "is_test": bool(r[6]), "sent_at": r[7],
+            }
+            for r in rows
+        ]
+
     def process_due(self, now_iso=None, force_smtp_fail=False):
         now_iso = now_iso or datetime.now(timezone.utc).isoformat()
+        brevo_key = os.environ.get("BREVO_API_KEY", "").strip()
         smtp_enabled = os.environ.get("SMTP_ENABLED") == "1" and bool(os.environ.get("SMTP_HOST"))
+        sender_email = os.environ.get("SMTP_FROM", "").strip() or DEFAULT_SENDER_EMAIL
+
         sent = skipped = failed = 0
         with sqlite3.connect(self.db_path) as c:
             rows = c.execute(
@@ -168,30 +291,39 @@ class EmailSequenceManager:
                         c.execute("UPDATE email_queue SET status='cancelled_paid' WHERE id=?", (qid,))
                         skipped += 1
                         continue
+
+                # Determine transport: Brevo HTTPS API first -> SMTP fallback -> local outbox
+                # Note: license_delivery ALWAYS uses real transport when configured (even if is_test=1)
+                use_real_transport = (not is_test) or (step == "license_delivery")
+                if brevo_key and use_real_transport:
+                    channel = "brevo_api"
+                elif smtp_enabled and use_real_transport:
+                    channel = "smtp"
+                else:
+                    channel = "outbox"
+
                 try:
                     if force_smtp_fail:
-                        raise RuntimeError("Simulated SMTP connection refused")
-                    if smtp_enabled and not is_test:
-                        msg = EmailMessage()
-                        msg["Subject"] = subj
-                        msg["From"] = os.environ.get("SMTP_FROM", os.environ.get("SMTP_USER", "noreply@mcpguard.dev"))
-                        msg["To"] = email
-                        msg.set_content(body)
-                        with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "587")), timeout=10) as s:
-                            s.starttls()
-                            if os.environ.get("SMTP_USER"):
-                                s.login(os.environ["SMTP_USER"], os.environ.get("SMTP_PASS", ""))
-                            s.send_message(msg)
+                        raise RuntimeError("Simulated mail transport error")
+                    if channel == "brevo_api":
+                        http_status = _send_via_brevo_api(brevo_key, sender_email, email, subj, body)
+                        mode = "sent_brevo_api"
+                        _log_mail_event(self.db_path, qid, step, email, channel, "sent", f"HTTP_{http_status}", bool(is_test))
+                    elif channel == "smtp":
+                        smtp_info = _send_via_smtp(sender_email, email, subj, body)
                         mode = "sent_smtp"
+                        _log_mail_event(self.db_path, qid, step, email, channel, "sent", smtp_info, bool(is_test))
                     else:
-                        # Safe local outbox rendering (never sends externally without SMTP_ENABLED=1)
                         out_file = os.path.join(self.outbox_dir, f"{qid}_{step}_{email.replace('@','_at_')}.json")
                         with open(out_file, "w", encoding="utf-8") as f:
                             json.dump({"id": qid, "to": email, "step": step, "subject": subj, "body": body, "is_test": bool(is_test)}, f, ensure_ascii=False, indent=2)
                         mode = "queued_outbox"
-                    c.execute("UPDATE email_queue SET status=?, sent_at=? WHERE id=?", (mode, now_iso, qid))
+                        _log_mail_event(self.db_path, qid, step, email, channel, "sent", "outbox_saved", bool(is_test))
+                    c.execute("UPDATE email_queue SET status=?, error_msg='', sent_at=? WHERE id=?", (mode, now_iso, qid))
                     sent += 1
                 except Exception as e:
-                    c.execute("UPDATE email_queue SET status='failed', error_msg=? WHERE id=?", (str(e)[:200], qid))
+                    err_str = _sanitize_err(e)
+                    c.execute("UPDATE email_queue SET status='failed', error_msg=? WHERE id=?", (err_str, qid))
+                    _log_mail_event(self.db_path, qid, step, email, channel, "failed", err_str, bool(is_test))
                     failed += 1
         return {"dispatched": sent, "skipped_paid": skipped, "failed": failed}

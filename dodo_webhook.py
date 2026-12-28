@@ -227,10 +227,10 @@ def process_dodo_event(db_path: str, webhook_id: str, event: dict, support_email
         store.save_order(payment_id, webhook_id, email, matched_pid, tier, total_amount, currency, license_key)
         store.record_event(webhook_id, ev_type, payment_id, "fulfilled")
 
-        # Cancel pending unpaid follow-up emails and queue Pro delivery email
+        # Cancel pending unpaid follow-up emails and queue Pro delivery email (failure stays observable & retryable)
         mailer = EmailSequenceManager(db_path)
         mailer.mark_paid(email, tier=tier, is_test=is_test)
-        mailer.enqueue_license_delivery(email, tier, license_key, support_email=support_email, is_test=is_test)
+        delivery = mailer.enqueue_license_delivery(email, tier, license_key, support_email=support_email, is_test=is_test)
 
         # Log UTM payment conversion
         usd_val = round(total_amount / 100.0, 2) if currency == "USD" else 0.0
@@ -239,7 +239,7 @@ def process_dodo_event(db_path: str, webhook_id: str, event: dict, support_email
             "payment", utm_source, f"dodo:{tier}:{payment_id}",
             user_key=email, amount_usd=usd_val, amount_cny=cny_val, is_test=is_test,
         )
-        return 200, {"ok": True, "event": ev_type, "payment_id": payment_id, "tier": tier}
+        return 200, {"ok": True, "event": ev_type, "payment_id": payment_id, "tier": tier, "email_dispatch": delivery["dispatch"]}
 
     if ev_type in ("refund.succeeded", "payment.refunded"):
         refund_id = str(data.get("refund_id") or "")
