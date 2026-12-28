@@ -1,0 +1,13 @@
+{
+  "domain": "[DOMAIN]",
+  "pro_checkout_url": "[CHECKOUT_URL]",
+  "team_checkout_url": "[CHECKOUT_URL]",
+  "cn_checkout_url": "[CHECKOUT_URL]",
+  "support_email": "[SUPPORT_EMAIL]",
+  "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
+  "install_command": "pipx install mcpguard-cli && mcpguard scan",
+  "activation_command": "mcpguard license --activate",
+  "early_bird_deadline": "[EARLY_BIRD_DEADLINE]",
+  "pro_price": "$29 early bird, then $39 one-time",
+  "team_price": "$99/repository/month or $15/user/month"
+}

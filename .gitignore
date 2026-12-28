@@ -1,0 +1,12 @@
+data/
+backups/
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+.env
+.env.*
+*.pem
+*.key
+*.command
+.DS_Store

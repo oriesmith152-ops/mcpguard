@@ -1,0 +1,597 @@
+#!/usr/bin/env python3
+"""MCPGuard v2.2 Commercial Server — Synced 1:1 with Muse 72h Validation Pack + Auto UTM Funnel Tracking."""
+import argparse
+import json
+import os
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from license import LicenseStore, issue_license_key
+from mailer import EmailSequenceManager
+from scanner import MCPGuardDB, render_svg_badge, run_full_scan, scan_github_repo, scan_text, to_sarif
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get("MCPGUARD_DB", os.path.join(BASE_DIR, "data", "mcpguard.db"))
+CONFIG_PATH = os.path.join(BASE_DIR, "checkout_config.json")
+LIMITATIONS_PATH = os.path.join(BASE_DIR, "KNOWN_LIMITATIONS.md")
+ERROR_LOG_PATH = os.path.join(BASE_DIR, "data", "errors.log")
+
+
+def log_server_error(code, detail):
+    os.makedirs(os.path.dirname(ERROR_LOG_PATH), exist_ok=True)
+    eid = os.urandom(4).hex()
+    from datetime import datetime, timezone
+    with open(ERROR_LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(f"{datetime.now(timezone.utc).isoformat()} | err_id={eid} | code={code} | {detail}\n")
+    return eid
+
+
+def load_checkout_config():
+    default = {
+        "domain": "[DOMAIN]",
+        "pro_checkout_url": "[CHECKOUT_URL]",
+        "team_checkout_url": "[CHECKOUT_URL]",
+        "cn_checkout_url": "[CHECKOUT_URL]",
+        "support_email": "[SUPPORT_EMAIL]",
+        "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
+        "install_command": "pipx install mcpguard-cli && mcpguard scan",
+        "activation_command": "mcpguard license --activate",
+        "early_bird_deadline": "[EARLY_BIRD_DEADLINE]",
+        "pro_price": "$29 early bird, then $39 one-time",
+        "team_price": "$99/repository/month or $15/user/month",
+    }
+    if os.path.isfile(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                default.update(json.load(f))
+        except Exception:
+            pass
+    return default
+
+
+INDEX_HTML = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MCPGuard — Know what your MCP servers can do—before your agent does.</title>
+<style>
+  :root { --bg:#070c1a; --card:#10182f; --card2:#0b1224; --border:#23325c; --text:#eef2ff; --muted:#94a3b8; --cyan:#38bdf8; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --violet:#8b5cf6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif; background:radial-gradient(circle at 80% 0%,#1e1b4b,#070c1a 52%); color:var(--text); }
+  .wrap { max-width:1160px; margin:0 auto; padding:24px 20px 80px; }
+  nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:24px; }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:800; font-size:20px; }
+  .tag { background:rgba(56,189,248,.16); color:var(--cyan); font-size:11px; padding:3px 9px; border-radius:999px; font-weight:700; }
+  .hero { background:linear-gradient(135deg,rgba(30,41,89,.86),rgba(15,23,42,.94)); border:1px solid #2c3f75; border-radius:20px; padding:30px; margin-bottom:18px; }
+  .eyebrow { color:var(--cyan); font-size:12.5px; font-weight:700; letter-spacing:0.3px; margin-bottom:8px; }
+  .hero h1 { margin:0 0 12px; font-size:34px; line-height:1.18; letter-spacing:-0.6px; }
+  .hero p { margin:0 0 18px; color:#cbd5e1; font-size:15px; max-width:860px; line-height:1.6; }
+  .bar { display:flex; gap:10px; flex-wrap:wrap; }
+  input[type=text], input[type=email], textarea { background:#060a16; color:var(--text); border:1px solid var(--border); border-radius:11px; padding:11px 14px; font-size:14px; flex:1; min-width:240px; }
+  textarea { width:100%; min-height:90px; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+  .btn { background:linear-gradient(135deg,#0284c7,#2563eb); color:#fff; border:none; border-radius:11px; padding:11px 18px; font-weight:700; cursor:pointer; font-size:13.5px; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  .btn:hover { filter:brightness(1.12); }
+  .btn-pro { background:linear-gradient(135deg,#7c3aed,#db2777); }
+  .btn-ghost { background:#142040; border:1px solid var(--border); }
+  .proof-bar { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; margin:16px 0 6px; }
+  .proof-item { background:#091024; border:1px solid #1e2d55; border-radius:12px; padding:12px 14px; font-size:13px; font-weight:700; color:#e2e8f0; }
+  .proof-note { font-size:12px; color:var(--muted); margin-bottom:18px; line-height:1.5; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:22px; margin-bottom:18px; }
+  .panel h2 { margin:0 0 10px; font-size:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid #1d2849; vertical-align:top; }
+  th { color:var(--muted); font-size:12px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+  .PASS { background:rgba(34,197,94,.16); color:var(--green); }
+  .WARN { background:rgba(245,158,11,.18); color:var(--amber); }
+  .FAIL { background:rgba(239,68,68,.2); color:var(--red); }
+  .CRITICAL { background:rgba(239,68,68,.25); color:#fca5a5; }
+  .HIGH { background:rgba(245,158,11,.24); color:#fcd34d; }
+  .COST { background:rgba(245,158,11,.18); color:#fde68a; }
+  .INFO { background:rgba(56,189,248,.18); color:#7dd3fc; }
+  .gate-box { background:linear-gradient(135deg,rgba(124,58,237,.16),rgba(2,132,199,.14)); border:1px solid #4c1d95; border-radius:12px; padding:16px; margin-top:14px; }
+  .pricing { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+  .tier { background:var(--card2); border:1px solid var(--border); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:10px; }
+  .tier.featured { border-color:#7c3aed; box-shadow:0 0 30px rgba(124,58,237,.18); }
+  .price { font-size:23px; font-weight:800; color:var(--cyan); }
+  ul { margin:0; padding-left:18px; color:#cbd5e1; font-size:13px; line-height:1.7; }
+  code { background:#060a16; padding:2px 6px; border-radius:6px; font-size:11.5px; color:#93c5fd; }
+  .badge-box { background:#060a16; border:1px dashed #334155; border-radius:10px; padding:12px; margin-top:12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+  .faq { border-bottom:1px solid #1d2849; padding:12px 0; }
+  .faq:last-child { border-bottom:none; }
+  .faq h3 { margin:0 0 6px; font-size:14.5px; color:#e2e8f0; }
+  .faq p { margin:0; font-size:13px; color:var(--muted); line-height:1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="logo">🛡️ MCPGuard <span class="tag">v2.2</span> <span class="tag" id="tierBadge" style="background:rgba(139,92,246,.2);color:#c4b5fd">FREE</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">切换中文 / EN</button>
+      <a class="btn btn-ghost" href="/limitations" target="_blank">KNOWN_LIMITATIONS.md</a>
+      <a class="btn btn-ghost" id="ghLink" href="#" target="_blank">GitHub</a>
+      <a class="btn btn-pro" href="#pricing" data-i18n="navPro">Get Pro ($29)</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="eyebrow" data-i18n="eyebrow">For Claude Code, Cursor, Codex and Antigravity power users</div>
+    <h1 data-i18n="h1">Know what your MCP servers can do—before your agent does.</h1>
+    <p data-i18n="sub">MCPGuard audits third-party MCP servers and AI skills for prompt injection, credential theft patterns, unsafe remote execution, silent post-install changes, and the hidden token cost of oversized tool schemas.</p>
+    <div class="bar">
+      <input type="text" id="repoInput" placeholder="https://github.com/owner/mcp-server" />
+      <button class="btn" onclick="scanRepo()" data-i18n="scanBtn">Scan this repo</button>
+      <button class="btn btn-ghost" onclick="rescan()" data-i18n="localBtn">Scan local machine</button>
+    </div>
+    <div style="margin-top:10px;font-size:12px;color:var(--muted)" data-i18n="inputNote">Free summary. No installation. The online checker only reads the public repository you submit. For local configs and private code, use the open-source CLI—scans stay on your machine.</div>
+    <div id="repoResult" style="margin-top:14px"></div>
+  </section>
+
+  <div class="proof-bar">
+    <div class="proof-item" data-i18n="p1">42 local MCP/config/skill targets scanned in 0.12s</div>
+    <div class="proof-item" data-i18n="p2">44,022 schema tokens found on one development machine</div>
+    <div class="proof-item" data-i18n="p3">10 legitimate capabilities disclosed</div>
+    <div class="proof-item" data-i18n="p4">1 unpinned remote dependency flagged · 0 false FAILs</div>
+  </div>
+  <div class="proof-note" data-i18n="pNote">Measured on one heavily configured development machine. If all 44,022 schema tokens were loaded for 2,500 agent turns, that would be roughly 110 million tokens of schema overhead before the model does any useful work. Your setup will differ—measure it.</div>
+
+  <div class="panel">
+    <h2 data-i18n="layerTitle">Not every powerful tool is malicious. MCPGuard knows the difference.</h2>
+    <table>
+      <thead><tr><th style="width:20%">Layer</th><th>What it means</th><th style="width:28%">Effect on score</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill FAIL">Security</span></td><td data-i18n="lSec">Tool poisoning, indirect prompt injection, credential access, curl | sh, hidden Unicode, unpinned npx -y / uvx, and silent content drift after installation</td><td data-i18n="lSecEff">Affects the security score</td></tr>
+        <tr><td><span class="pill INFO">Capability</span></td><td data-i18n="lCap">Legitimate shell, clipboard, filesystem, and network permissions, shown with matched line numbers</td><td data-i18n="lCapEff">Disclosed, never treated as a FAIL by itself</td></tr>
+        <tr><td><span class="pill COST">Cost (Token Tax)</span></td><td data-i18n="lCost">The context tokens consumed by each MCP schema on every relevant agent turn</td><td data-i18n="lCostEff">Shown separately so you can remove bloated tools</td></tr>
+      </tbody>
+    </table>
+    <p style="margin:12px 0 0;font-size:13px;color:var(--muted)" data-i18n="layerFoot">A shell tool is not automatically a backdoor. A filesystem tool is not automatically ransomware. MCPGuard separates real attack patterns from powerful-but-legitimate capabilities, so you can make an informed decision instead of chasing false alarms.</p>
+  </div>
+
+  <div class="panel">
+    <h2 data-i18n="rugTitle">The version you reviewed may not be the version your agent runs tomorrow.</h2>
+    <p style="margin:0;font-size:13.5px;color:#cbd5e1;line-height:1.6" data-i18n="rugBody">MCPGuard Pro creates a local SQLite baseline for installed MCP servers and skills. If their content silently changes after installation, you get an alert before trusting the new version.</p>
+  </div>
+
+  <div class="panel">
+    <h2>📋 <span data-i18n="localTitle">Live Local Machine 3-Layer Audit</span> <span id="scanTime" style="font-size:12px;color:var(--muted)"></span></h2>
+    <table>
+      <thead><tr><th style="width:22%">Target</th><th style="width:12%">Safety</th><th style="width:12%">Token Tax</th><th style="width:27%">🔴 Security</th><th>🔵 Capability &amp; 🟡 Cost</th></tr></thead>
+      <tbody id="targetRows"></tbody>
+    </table>
+  </div>
+
+  <div class="panel" id="pricing">
+    <h2 data-i18n="priceTitle">Pricing — Local Buyout for Indie Devs, Subscription for Team Governance</h2>
+    <div class="pricing">
+      <div class="tier">
+        <h3>Free</h3>
+        <div class="price">$0</div>
+        <ul>
+          <li>Open-source CLI (scans stay 100% local)</li>
+          <li>Online public repository summary</li>
+          <li>Dated README SVG report badge</li>
+          <li>Full line-by-line report by email</li>
+        </ul>
+        <a class="btn btn-ghost" href="#repoInput">Run a free scan</a>
+      </div>
+      <div class="tier featured">
+        <h3>Pro <span class="tag">72H EARLY BIRD</span></h3>
+        <div class="price" id="proPrice">$29 early bird, then $39 one-time</div>
+        <ul>
+          <li>Everything in Free + Cross-agent batch scanning</li>
+          <li>Persistent SQLite <strong>Rug-Pull baseline alerts</strong></li>
+          <li>Offline signed HMAC license key</li>
+          <li>Full line-by-line JSON &amp; Markdown export</li>
+        </ul>
+        <a class="btn btn-pro" id="proBuyBtn" href="#" target="_blank" onclick="trackCheckout('pro')">Get Pro for $29 (¥199) →</a>
+      </div>
+      <div class="tier">
+        <h3>Team</h3>
+        <div class="price" id="teamPrice">$99/repository/month or $15/user/month</div>
+        <ul>
+          <li>GitHub Actions PR gate (<code>action.yml</code>)</li>
+          <li>SARIF 2.1.0 output for GitHub Security Tab</li>
+          <li>Cloud threat rule updates</li>
+          <li>Team allowlists &amp; audit logs</li>
+        </ul>
+        <a class="btn" id="teamBuyBtn" href="#" target="_blank" onclick="trackCheckout('team')">Request Team access →</a>
+      </div>
+    </div>
+    <div style="margin-top:14px;font-size:12px;color:var(--muted)">Badge policy: Add a dated MCPGuard scan badge to your README. It links to the underlying report—it is not a "certified safe" claim.</div>
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <input type="text" id="licInput" placeholder="Paste your MCPG-PRO-... license key to activate" style="max-width:440px" />
+      <button class="btn btn-pro" onclick="activateLic()">Activate License</button>
+      <span id="licMsg" style="font-size:13px;color:var(--green)"></span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2 data-i18n="faqTitle">FAQ (Honest Engineering Answers)</h2>
+    <div id="faqList"></div>
+  </div>
+
+  <footer style="margin-top:24px;padding-top:16px;border-top:1px solid #1d2849;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--muted)">
+    <div>🛡️ MCPGuard · Audit the tools your agent trusts.</div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap">
+      <a href="/limitations" style="color:#93c5fd">KNOWN_LIMITATIONS.md</a>
+      <a href="/refund" style="color:#93c5fd">7-Day Refund Policy / 7天退款入口</a>
+      <a id="supportLink" href="mailto:[SUPPORT_EMAIL]" style="color:#93c5fd">Support: <span id="supportEmailTxt">[SUPPORT_EMAIL]</span></a>
+    </div>
+  </footer>
+</div>
+
+<script>
+let lang = 'en';
+let lastScannedRepo = '';
+const UTM = new URLSearchParams(location.search).get('utm_source') || 'direct';
+
+const COPY = {
+  en: {
+    navPro:'Get Pro ($29)', eyebrow:'For Claude Code, Cursor, Codex and Antigravity power users',
+    h1:'Know what your MCP servers can do—before your agent does.',
+    sub:'MCPGuard audits third-party MCP servers and AI skills for prompt injection, credential theft patterns, unsafe remote execution, silent post-install changes, and the hidden token cost of oversized tool schemas.',
+    scanBtn:'Scan this repo', localBtn:'Scan local machine',
+    inputNote:'Free summary. No installation. The online checker only reads the public repository you submit. For local configs and private code, use the open-source CLI—scans stay on your machine.',
+    p1:'42 local MCP/config/skill targets scanned in 0.12s', p2:'44,022 schema tokens found on one development machine',
+    p3:'10 legitimate capabilities disclosed', p4:'1 unpinned remote dependency flagged · 0 false FAILs',
+    pNote:'Measured on one heavily configured development machine. If all 44,022 schema tokens were loaded for 2,500 agent turns, that would be roughly 110 million tokens of schema overhead before the model does any useful work. Your setup will differ—measure it.',
+    layerTitle:'Not every powerful tool is malicious. MCPGuard knows the difference.',
+    lSec:'Tool poisoning, indirect prompt injection, credential access, curl | sh, hidden Unicode, unpinned npx -y / uvx, and silent content drift after installation', lSecEff:'Affects the security score',
+    lCap:'Legitimate shell, clipboard, filesystem, and network permissions, shown with matched line numbers', lCapEff:'Disclosed, never treated as a FAIL by itself',
+    lCost:'The context tokens consumed by each MCP schema on every relevant agent turn', lCostEff:'Shown separately so you can remove bloated tools',
+    layerFoot:'A shell tool is not automatically a backdoor. A filesystem tool is not automatically ransomware. MCPGuard separates real attack patterns from powerful-but-legitimate capabilities, so you can make an informed decision instead of chasing false alarms.',
+    rugTitle:'The version you reviewed may not be the version your agent runs tomorrow.',
+    rugBody:'MCPGuard Pro creates a local SQLite baseline for installed MCP servers and skills. If their content silently changes after installation, you get an alert before trusting the new version.',
+    localTitle:'Live Local Machine 3-Layer Audit', priceTitle:'Pricing — Local Buyout for Indie Devs, Subscription for Team Governance', faqTitle:'FAQ (Honest Engineering Answers)',
+    faqs: [
+      ['1. Will MCPGuard flag every shell or filesystem tool as malware?', 'No. Legitimate capabilities are disclosed in the Capability layer with matched line numbers. They do not become a FAIL merely because a tool is powerful. Security findings are reserved for poisoning, credential access, unsafe execution, hidden instructions, supply-chain risk, or silent drift.'],
+      ['2. Can static scanning prove an MCP server is safe?', 'No, and MCPGuard does not claim otherwise. Static analysis cannot fully observe runtime behavior, dynamically generated instructions, remote payloads, or every obfuscation technique. That is why we publish KNOWN_LIMITATIONS.md and show evidence with line numbers instead of a meaningless "100% safe" badge.'],
+      ['3. Does MCPGuard upload my code or configuration?', 'The local CLI scans on your machine and does not upload your local code or configuration. The online checker reads only the public GitHub repository you explicitly submit.'],
+      ['4. If the CLI is open source, why pay for Pro?', 'The open-source scanner is the trust layer. Pro adds cross-agent batch scanning, persistent Rug-Pull baselines, full report export, and an offline signed license. Team adds CI enforcement, SARIF output, shared allowlists, audit logs, and cloud rule updates.'],
+      ['5. What does "token tax" actually mean?', 'MCP tool definitions consume context. In one real test, 42 local targets exposed 44,022 schema tokens. If all of them were loaded across 2,500 turns, the schema overhead alone would be ~110M tokens. Actual usage depends on your client, tool selection, and caching—MCPGuard itemizes the per-tool cost.']
+    ]
+  },
+  zh: {
+    navPro:'早鸟 Pro ¥199', eyebrow:'为 Claude Code、Cursor、Codex 与 Antigravity 重度用户而做',
+    h1:'在 Agent 执行之前，先知道你的 MCP Server 能做什么。',
+    sub:'MCPGuard 审计第三方 MCP Server 与 AI Skill 中的工具投毒、间接提示注入、窃密模式、危险远程执行、安装后静默篡改，以及臃肿工具 Schema 带来的隐藏 Token 成本。',
+    scanBtn:'开始体检', localBtn:'扫描本机配置',
+    inputNote:'免费查看概要分，无需安装。在线体检只读取你主动提交的公开仓库；本地配置与私有代码请使用开源 CLI，扫描全程在本机完成。',
+    p1:'42 个本地 MCP/Config/Skill，0.12 秒完成扫描', p2:'检出 44,022 Token 的 Schema 定义',
+    p3:'10 项正常权限被如实披露', p4:'1 项未锁定版本远程依赖风险 · 该次测试零误报 FAIL',
+    pNote:'数据来自一台重度配置的开发机。若 44,022 Token 的 Schema 被全量加载并运行 2,500 轮，仅定义本身就约消耗 1.1 亿 Token。你的实际消耗取决于客户端、工具选择与缓存机制——先测，再决定保留哪些工具。',
+    layerTitle:'三层透明审计，不把正常开发工具误报成木马。',
+    lSec:'工具投毒、间接提示注入、SSH/AWS/钥匙串窃密、curl | sh、零宽 Unicode 隐写、未锁定版本 npx -y/uvx、安装后静默漂移', lSecEff:'影响安全评分',
+    lCap:'合法的 Shell、剪贴板、文件写入与网络权限，标注匹配行号', lCapEff:'只披露，不单独触发 FAIL',
+    lCost:'逐个计算每个 MCP Schema 每轮占用的上下文 Token', lCostEff:'帮你清掉长期占位的臃肿工具',
+    layerFoot:'有 Shell 权限不等于后门，能写文件不等于勒索软件。MCPGuard 将真实攻击特征与正常高权限彻底拆开，让你看清证据而不是疲于处理误报。',
+    rugTitle:'你今天审查过的版本，明天可能已经被静默改写。',
+    rugBody:'MCPGuard Pro 在本地 SQLite 为已安装的 MCP Server 和 Skill 建立基线指纹。一旦安装后内容静默变化，立刻触发 Rug-Pull 告警。',
+    localTitle:'本机三层实时审计结果', priceTitle:'定价 — 本地功能一次买断 · 团队治理按月订阅', faqTitle:'常见问题（坦诚工程解答）',
+    faqs: [
+      ['1. 有 Shell 或文件权限就会被判为木马吗？', '不会。正常权限进入 Capability 层，只披露能力与行号，不单独触发 FAIL。Security 层只处理投毒、窃密、危险执行、隐藏指令、供应链与静默篡改等真实风险模式。'],
+      ['2. 静态扫描能证明一个 MCP Server 绝对安全吗？', '不能，MCPGuard 也不会这样承诺。静态扫描无法完整观察运行时行为、远程载荷和所有混淆手法。项目公开了 KNOWN_LIMITATIONS.md，报告提供证据与行号，而不是发一个「100% 安全」的假徽章。'],
+      ['3. 会上传我的代码和配置吗？', '本地 CLI 全程在本机扫描，不上传本地代码与配置。在线体检只读取你主动提交的公开 GitHub 仓库；不要提交私有仓库地址、密钥或凭证。'],
+      ['4. CLI 已经开源，为什么还要买 Pro？', '开源扫描器负责建立信任；Pro 面向安装了大量 MCP 与 Skill 的重度用户，提供跨 Agent 批量扫描、Rug-Pull 持久基线、完整报告导出和离线签名授权。Team 则提供 CI 门禁、SARIF、团队白名单、审计日志与云端规则更新。'],
+      ['5. 44,022 Token 是怎么算出 1.1 亿的？', '这是条件估算：44,022 × 2,500 轮 ≈ 1.1 亿。实际消耗取决于客户端是否全量加载、工具筛选和缓存机制。MCPGuard 的价值是把每个工具的固定成本摆出来，让你决定谁值得长期占用上下文。']
+    ]
+  }
+};
+
+function renderLang() {
+  const c = COPY[lang];
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (c[k]) el.textContent = c[k];
+  });
+  document.getElementById('faqList').innerHTML = c.faqs.map(f => `<div class="faq"><h3>${f[0]}</h3><p>${f[1]}</p></div>`).join('');
+}
+function toggleLang() { lang = lang === 'en' ? 'zh' : 'en'; renderLang(); }
+async function trackCheckout(plan) {
+  fetch('/api/utm-event', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({event:'checkout_click', utm_source:UTM, meta:plan})});
+}
+async function boot() {
+  renderLang();
+  const [scanRes, cfgRes, licRes] = await Promise.all([fetch('/api/scan'), fetch('/api/config'), fetch('/api/license')]);
+  render(await scanRes.json());
+  const cfg = await cfgRes.json();
+  document.getElementById('proPrice').textContent = cfg.pro_price;
+  document.getElementById('teamPrice').textContent = cfg.team_price;
+  document.getElementById('proBuyBtn').href = cfg.pro_checkout_url;
+  document.getElementById('teamBuyBtn').href = cfg.team_checkout_url;
+  document.getElementById('ghLink').href = cfg.github_repo_url;
+  document.getElementById('supportLink').href = 'mailto:' + cfg.support_email;
+  document.getElementById('supportEmailTxt').textContent = cfg.support_email;
+  const lic = await licRes.json();
+  if (lic.active) document.getElementById('tierBadge').textContent = lic.tier + ' ACTIVATED ✅';
+}
+async function rescan() { render(await (await fetch('/api/scan', {method:'POST'})).json()); }
+function render(r) {
+  document.getElementById('scanTime').textContent = `${r.summary.targets_count} targets · ${r.rules_count} rules · Leads: ${r.summary.email_leads}`;
+  document.getElementById('targetRows').innerHTML = r.targets.slice(0, 18).map(t => `
+    <tr>
+      <td><strong>${t.id}</strong><br><code style="font-size:10px">${t.kind} · ${t.sha256}</code></td>
+      <td><span class="pill ${t.grade}">${t.grade}</span> <strong>${t.safety_score}/100</strong></td>
+      <td><strong>${t.token_tax.toLocaleString()}</strong> tok</td>
+      <td>${t.security_findings.length ? t.security_findings.map(f => `<div style="margin:3px 0;font-size:12px"><span class="pill ${f.severity}">${f.severity}</span> L${f.line}: ${f.message}</div>`).join('') : '<span style="color:var(--green)">✅ Clean</span>'}</td>
+      <td>${[...t.cost_notes, ...t.capability_notes].map(f => `<div style="margin:3px 0;font-size:11.5px;color:#cbd5e1"><span class="pill ${f.severity}">${f.severity}</span> ${f.message}</div>`).join('') || '<span style="color:var(--muted)">—</span>'}</td>
+    </tr>
+  `).join('');
+}
+async function scanRepo() {
+  const v = document.getElementById('repoInput').value.trim();
+  if (!v) return;
+  const box = document.getElementById('repoResult');
+  box.innerHTML = '<div style="color:var(--cyan)">⏳ Auditing public repository across Security, Capability &amp; Cost layers...</div>';
+  const d = await (await fetch('/api/scan-repo', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({repo:v, utm_source:UTM})})).json();
+  if (d.error) { box.innerHTML = `<div style="color:var(--red)">❌ ${d.error}</div>`; return; }
+  lastScannedRepo = d.repo;
+  const isZh = lang === 'zh';
+  box.innerHTML = `
+    <div style="background:#080e1f;border:1px solid #26396b;border-radius:12px;padding:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <div><strong>${d.repo}</strong> ★${d.stars} · Audited ${d.scanned_files.length} files</div>
+        <div>
+          <span class="pill ${d.grade}">${d.grade} · Safety ${d.safety_score}/100</span>
+          <span class="pill COST">Token Tax ~${d.token_tax.toLocaleString()}</span>
+          <span class="pill INFO">${d.capability_count} Capabilities</span>
+        </div>
+      </div>
+      <div class="gate-box" id="emailGate">
+        <div style="font-weight:700;margin-bottom:6px">${isZh ? '概要分已生成，解锁逐行完整报告。' : 'Your summary is ready. Unlock the line-by-line report.'}</div>
+        <div style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px">${isZh ? '查看每个命中文件与行号、判定理由、正常权限披露、每个工具的 Token 占用，以及应该优先修复什么。' : 'See every matched file and line, why it was flagged, which permissions are legitimate, how many tokens each tool schema consumes, and exactly what to fix first.'}</div>
+        <div class="bar">
+          <input type="email" id="leadEmail" placeholder="you@company.com" />
+          <button class="btn btn-pro" onclick="unlockFullReport()">${isZh ? '发送完整报告' : 'Send my full report'}</button>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:8px">${isZh ? '只发送报告和少量 MCP 安全动态，不发垃圾邮件，可随时退订。我们不会索取你的源代码、API Key 或本地配置文件。' : 'One report, plus occasional MCP security findings. No spam. Unsubscribe anytime. We never ask for your source code, API keys, or local configuration files.'}</div>
+      </div>
+      <div id="fullReportBox" style="margin-top:10px"></div>
+      <div class="badge-box">
+        <img src="/badge/${d.repo}.svg" alt="MCPGuard Report Badge" />
+        <code style="flex:1;overflow:auto">${d.badge_markdown.replace(/</g,'&lt;')}</code>
+        <button class="btn btn-ghost" onclick="navigator.clipboard.writeText('${d.badge_markdown.replace(/'/g,"\\'")}');this.textContent='Copied ✅'">Copy Dated Badge</button>
+      </div>
+    </div>`;
+}
+async function unlockFullReport() {
+  const email = document.getElementById('leadEmail').value.trim();
+  const d = await (await fetch('/api/unlock-report', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email, repo:lastScannedRepo, utm_source:UTM})})).json();
+  if (d.error) { alert(d.error); return; }
+  document.getElementById('emailGate').style.display = 'none';
+  const r = d.report;
+  document.getElementById('fullReportBox').innerHTML = `
+    <div style="color:var(--green);font-weight:700;margin-bottom:6px">✅ Full Line-by-Line Report Unlocked (files: ${r.scanned_files.join(', ')})</div>
+    ${r.findings.length ? r.findings.map(f => `<div style="margin:4px 0;font-size:12.5px"><span class="pill ${f.severity}">${f.layer}:${f.severity}</span> L${f.line} <strong>${f.rule}</strong> — ${f.message} <code>${f.evidence}</code></div>`).join('') : '<div style="color:var(--green)">✅ Zero security threats or warnings detected.</div>'}
+  `;
+}
+async function activateLic() {
+  const k = document.getElementById('licInput').value.trim();
+  const d = await (await fetch('/api/license/activate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key:k})})).json();
+  if (d.valid) {
+    document.getElementById('licMsg').textContent = `✅ Activated ${d.tier} for ${d.email}`;
+    document.getElementById('tierBadge').textContent = d.tier + ' ACTIVATED ✅';
+  } else {
+    document.getElementById('licMsg').style.color = '#ef4444';
+    document.getElementById('licMsg').textContent = '❌ ' + (d.error || 'Invalid key');
+  }
+}
+boot();
+</script>
+</body>
+</html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+        raw = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _json_body(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        return json.loads(self.rfile.read(n).decode("utf-8", errors="ignore") or "{}") if n else {}
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        p = u.path
+        qs = parse_qs(u.query)
+        utm = qs.get("utm_source", ["direct"])[0]
+        if p == "/":
+            is_test = qs.get("test", ["0"])[0] == "1"
+            MCPGuardDB(DB_PATH).log_utm_event("visit", utm, qs.get("utm_campaign", [""])[0], is_test=is_test)
+            self._send(200, INDEX_HTML, "text/html; charset=utf-8")
+        elif p == "/limitations":
+            txt = open(LIMITATIONS_PATH, encoding="utf-8").read() if os.path.isfile(LIMITATIONS_PATH) else "N/A"
+            self._send(200, f"<pre style='max-width:820px;margin:40px auto;font-family:monospace;white-space:pre-wrap;line-height:1.6'>{txt}</pre>", "text/html; charset=utf-8")
+        elif p == "/refund":
+            cfg = load_checkout_config()
+            se = cfg["support_email"]
+            body = (
+                "<!doctype html><html><body style='max-width:760px;margin:40px auto;font-family:-apple-system,sans-serif;line-height:1.7;padding:0 16px'>"
+                "<h1>7-Day Full Refund Policy / 7 天无理由全额退款入口</h1>"
+                f"<p><strong>English:</strong> If MCPGuard Pro does not fit your workflow, email <a href='mailto:{se}'>{se}</a> within 7 days of purchase for a full refund to the original payment method. No detailed explanation is required.</p>"
+                f"<p><strong>中文：</strong>购买后 7 天内，如果 MCPGuard Pro 不符合你的工作流，发送订单邮箱至 <a href='mailto:{se}'>{se}</a> 即可申请原路全额退款，无需详细说明理由。</p>"
+                "<p><a href='/'>← Back to MCPGuard</a></p></body></html>"
+            )
+            self._send(200, body, "text/html; charset=utf-8")
+        elif p.startswith("/report/"):
+            tok = p[len("/report/"):].strip("/")
+            rec = MCPGuardDB(DB_PATH).get_report_by_token(tok)
+            if not rec:
+                eid = log_server_error("REPORT_NOT_FOUND", f"token={tok}")
+                html_404 = (
+                    "<!doctype html><html><body style='max-width:680px;margin:60px auto;font-family:-apple-system,sans-serif;line-height:1.6'>"
+                    "<h2>报告链接已失效或不存在 / Report Link Invalid</h2>"
+                    f"<p>未能找到对应的体检报告（错误编号：<code>{eid}</code>）。你可以直接重新提交公开仓库获取最新报告。</p>"
+                    "<p><a href='/'>← 重新免费体检 / Run a fresh free scan</a></p></body></html>"
+                )
+                self._send(404, html_404, "text/html; charset=utf-8")
+                return
+            rep = rec["report"]
+            items = "".join(
+                f"<li><strong>[{f['layer']}:{f['severity']}]</strong> L{f.get('line',0)} <code>{f['rule']}</code> — {f['message']}</li>"
+                for f in rep.get("findings", [])
+            ) or "<li>Clean — No findings</li>"
+            html_rep = (
+                "<!doctype html><html><body style='max-width:860px;margin:40px auto;font-family:-apple-system,sans-serif;line-height:1.6;padding:0 16px'>"
+                f"<h1>MCPGuard Line-by-Line Report: {rec['repo']}</h1>"
+                f"<p>Scanned at {rec['created_at'][:19]} · Grade: <strong>{rep.get('grade')} ({rep.get('safety_score')}/100)</strong> · Token Tax: <strong>{rep.get('token_tax')}</strong></p>"
+                f"<ul>{items}</ul><p><a href='/limitations'>KNOWN_LIMITATIONS.md</a> · <a href='/'>Run another scan</a></p></body></html>"
+            )
+            self._send(200, html_rep, "text/html; charset=utf-8")
+        elif p == "/api/health":
+            self._send(200, json.dumps({"ok": True, "service": "mcpguard", "version": "2.2.0"}))
+        elif p == "/api/config":
+            self._send(200, json.dumps(load_checkout_config(), ensure_ascii=False))
+        elif p == "/api/license":
+            self._send(200, json.dumps(LicenseStore(DB_PATH).current_status(), ensure_ascii=False))
+        elif p == "/api/leads":
+            inc = qs.get("include_test", ["0"])[0] == "1"
+            self._send(200, json.dumps(MCPGuardDB(DB_PATH).list_leads(include_test=inc), ensure_ascii=False))
+        elif p == "/api/utm-stats":
+            inc = qs.get("include_test", ["0"])[0] == "1"
+            self._send(200, json.dumps(MCPGuardDB(DB_PATH).utm_funnel_summary(include_test=inc), ensure_ascii=False))
+        elif p == "/api/scan":
+            self._send(200, json.dumps(run_full_scan(DB_PATH), ensure_ascii=False))
+        elif p == "/api/sarif":
+            self._send(200, json.dumps(to_sarif(run_full_scan(DB_PATH)), ensure_ascii=False, indent=2))
+        elif p.startswith("/badge/") and p.endswith(".svg"):
+            repo = p[len("/badge/"):-len(".svg")]
+            db = MCPGuardDB(DB_PATH)
+            rec = next((x for x in db.recent_repo_scans(50) if x["repo"].lower() == repo.lower()), None)
+            if rec:
+                score = max(0, 100 - rec["risk_score"])
+                dt = rec["scanned_at"][:10]
+                color = "#16a34a" if rec["grade"] == "PASS" else ("#d97706" if rec["grade"] == "WARN" else "#dc2626")
+                svg = render_svg_badge("MCPGuard Scan", f"{rec['grade']} {score}/100 ({dt})", color)
+            else:
+                svg = render_svg_badge("MCPGuard Scan", "Unscanned", "#475569")
+            self._send(200, svg, "image/svg+xml; charset=utf-8")
+        else:
+            self._send(404, json.dumps({"error": "not found"}))
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        d = self._json_body()
+        if p == "/api/scan":
+            self._send(200, json.dumps(run_full_scan(DB_PATH), ensure_ascii=False))
+        elif p == "/api/utm-event":
+            MCPGuardDB(DB_PATH).log_utm_event(
+                d.get("event", "custom"),
+                d.get("utm_source", "direct"),
+                d.get("meta", ""),
+                user_key=d.get("user_key", ""),
+                amount_usd=float(d.get("amount_usd", 0) or 0),
+                amount_cny=float(d.get("amount_cny", 0) or 0),
+                is_test=bool(d.get("is_test", False)),
+            )
+            self._send(200, json.dumps({"ok": True}))
+        elif p == "/api/scan-repo":
+            db = MCPGuardDB(DB_PATH)
+            is_test = bool(d.get("is_test", False))
+            db.log_utm_event("scan", d.get("utm_source", "direct"), d.get("repo", ""), is_test=is_test)
+            res = scan_github_repo(d.get("repo", ""), db=db)
+            if "error" in res:
+                eid = log_server_error("SCAN_FAILED", f"repo={d.get('repo','')} err={res['error']}")
+                self._send(422, json.dumps({"error": f"扫描失败（错误编号 {eid}）：{res['error']}。请确认是公开 GitHub 仓库或使用本地开源 CLI。", "error_id": eid}, ensure_ascii=False))
+                return
+            summary = {
+                "repo": res["repo"], "stars": res["stars"], "grade": res["grade"],
+                "safety_score": res["safety_score"], "token_tax": res["token_tax"],
+                "scanned_files": res["scanned_files"],
+                "security_count": len(res["security_findings"]),
+                "capability_count": len(res["capability_notes"]),
+                "cost_count": len(res["cost_notes"]),
+                "badge_markdown": res["badge_markdown"],
+            }
+            self._send(200, json.dumps(summary, ensure_ascii=False))
+        elif p == "/api/unlock-report":
+            email = (d.get("email") or "").strip()
+            repo = (d.get("repo") or "").strip()
+            utm = d.get("utm_source", "direct")
+            lang = d.get("lang", "en")
+            is_test = bool(d.get("is_test", False))
+            if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+                eid = log_server_error("INVALID_EMAIL", f"email={email}")
+                self._send(400, json.dumps({"error": f"请输入有效邮箱（错误编号 {eid}）", "error_id": eid}))
+                return
+            db = MCPGuardDB(DB_PATH)
+            db.add_email_lead(email, repo or "unknown", utm, is_test=is_test)
+            db.log_utm_event("email_unlock", utm, repo, user_key=email, is_test=is_test)
+            rep = db.get_repo_scan(repo) if repo else None
+            if not rep and repo:
+                rep = scan_github_repo(repo, db=db)
+                if "error" in rep:
+                    rep = {"repo": repo, "grade": "UNAVAILABLE", "safety_score": 0, "token_tax": 0, "findings": [], "scanned_files": []}
+            tok = db.create_report_link(repo or "unknown", rep or {}, is_test=is_test)
+            cfg = load_checkout_config()
+            base_url = cfg["domain"] if cfg["domain"].startswith("http") else f"http://{self.headers.get('Host', '127.0.0.1:8787')}"
+            report_url = f"{base_url}/report/{tok}"
+            mailer = EmailSequenceManager(DB_PATH)
+            mail_notice = ""
+            try:
+                if d.get("simulate_email_fail"):
+                    raise RuntimeError("Simulated SMTP delivery error")
+                mail_res = mailer.enqueue_sequence(email, repo or "your-repo", report_url, cfg["pro_checkout_url"], cfg["early_bird_deadline"], lang=lang, is_test=is_test)
+            except Exception as e:
+                eid = log_server_error("EMAIL_DISPATCH_FAILED", f"email={email} err={e}")
+                mail_res = {"failed": 1, "error_id": eid}
+                mail_notice = f"邮件暂未发出（错误编号 {eid}），完整报告已直接在本页为您解锁：{report_url}"
+            self._send(200, json.dumps({"ok": True, "report_url": report_url, "report": rep or {"findings": [], "scanned_files": []}, "mail": mail_res, "notice": mail_notice}, ensure_ascii=False))
+        elif p == "/api/sandbox":
+            res = scan_text(d.get("name", "sandbox"), "Sandbox", "stdin", d.get("content", ""), db=None)
+            self._send(200, json.dumps(res, ensure_ascii=False))
+        elif p == "/api/license/activate":
+            self._send(200, json.dumps(LicenseStore(DB_PATH).activate(d.get("key", ""), provider="web"), ensure_ascii=False))
+        elif p == "/api/webhook/license":
+            email = d.get("email") or d.get("data", {}).get("attributes", {}).get("user_email") or ""
+            tier = (d.get("tier") or "PRO").upper()
+            utm = d.get("utm_source", "direct")
+            is_test = bool(d.get("is_test", False))
+            amount_usd = float(d.get("amount_usd", 29.0 if tier == "PRO" else 99.0) or 0)
+            amount_cny = float(d.get("amount_cny", 0.0) or 0)
+            if not email or tier not in ("PRO", "TEAM"):
+                eid = log_server_error("WEBHOOK_BAD_PAYLOAD", f"email={email} tier={tier}")
+                self._send(400, json.dumps({"error": f"结账回调参数异常（错误编号 {eid}），请联系支持邮箱核验订单。", "error_id": eid}))
+                return
+            try:
+                if d.get("simulate_license_fail"):
+                    raise RuntimeError("Simulated keygen failure")
+                key = issue_license_key(tier, email)
+                LicenseStore(DB_PATH).activate(key, provider="webhook_test" if is_test else "webhook")
+                EmailSequenceManager(DB_PATH).mark_paid(email, tier=tier, is_test=is_test)
+                MCPGuardDB(DB_PATH).log_utm_event("payment", utm, tier, user_key=email, amount_usd=amount_usd, amount_cny=amount_cny, is_test=is_test)
+                self._send(200, json.dumps({"ok": True, "license_key": key, "tier": tier, "email": email, "is_test": is_test}))
+            except Exception as e:
+                eid = log_server_error("LICENSE_ISSUE_FAILED", f"email={email} err={e}")
+                self._send(500, json.dumps({"error": f"发卡异常（错误编号 {eid}），款项安全，请联系支持邮箱补发密钥。", "error_id": eid}))
+        else:
+            self._send(404, json.dumps({"error": "not found"}))
+
+
+def main():
+    global DB_PATH
+    ap = argparse.ArgumentParser(description="MCPGuard v2.2 Commercial Server")
+    ap.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8787")))
+    ap.add_argument("--db", default=DB_PATH)
+    args = ap.parse_args()
+    DB_PATH = args.db
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"MCPGuard v2.2 listening on http://{args.host}:{args.port} (db={DB_PATH})")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

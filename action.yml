@@ -1,0 +1,22 @@
+name: "MCPGuard Security & Token-Tax Gate"
+description: "Audit MCP server schemas and AI Skills in Pull Requests for prompt injection, stealers, rug-pull drift, and token bloat."
+inputs:
+  target-file:
+    description: "Path to MCP config or SKILL.md to audit (empty = full scan)"
+    required: false
+    default: ""
+  fail-score:
+    description: "Fail CI if risk score >= threshold (0-100)"
+    required: false
+    default: "50"
+runs:
+  using: "composite"
+  steps:
+    - name: Run MCPGuard Audit
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.target-file }}" ]; then
+          python3 ${{ github.action_path }}/cli.py check-file "${{ inputs.target-file }}" --fail-score "${{ inputs.fail-score }}"
+        else
+          python3 ${{ github.action_path }}/cli.py scan --fail-score "${{ inputs.fail-score }}" --sarif mcpguard.sarif.json
+        fi
