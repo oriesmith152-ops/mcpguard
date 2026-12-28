@@ -12,7 +12,19 @@ TOKEN_CHECK_TEMPLATE = r"""<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>MCP Token 账单体检 — 免费算清每个工具的 Schema Token 与月度浪费</title>
+<title>MCP Token 账单体检 — 免费算清每个工具的 Schema Token 与月度浪费 | MCPGuard MCP安全审计</title>
+<meta name="description" content="免费 MCP Token 账单体检工具：纯浏览器本地计算零上传，粘贴 MCP 配置 1 秒算出每个工具的 Schema Token 占比与月度浪费清单，搭配 MCPGuard MCP安全审计与 ChronosMind 长期记忆省税。" />
+<meta name="keywords" content="MCP Token账单,Token账单体检,MCP安全审计,Schema Token Tax,Claude Code MCP,Cursor MCP,MCPGuard,ChronosMind" />
+<link rel="canonical" href="https://mcpguard-production-1e3e7264.up.railway.app/token-check" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="MCP Token 账单体检 — 免费算清每个工具的 Schema Token 与月度浪费" />
+<meta property="og:description" content="100% 浏览器本地零上传计算，1 秒出逐工具 Schema Token 占比、月度浪费清单与小红书 3:4 分享卡。" />
+<meta property="og:url" content="https://mcpguard-production-1e3e7264.up.railway.app/token-check" />
+<meta property="og:image" content="https://mcpguard-production-1e3e7264.up.railway.app/og-zh.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="https://mcpguard-production-1e3e7264.up.railway.app/og-en.png" />
 <style>
   :root { --bg:#070c1a; --card:#10182f; --card2:#0b1224; --border:#23325c; --text:#eef2ff; --muted:#94a3b8; --cyan:#38bdf8; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --violet:#8b5cf6; }
   * { box-sizing:border-box; }

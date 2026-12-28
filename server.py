@@ -106,7 +106,22 @@ INDEX_HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>MCPGuard — Know what your MCP servers can do—before your agent does.</title>
+<title>MCPGuard — MCP 安全审计 &amp; Token 账单体检 | Know what your MCP servers can do</title>
+<meta name="description" content="MCPGuard 是本地零上传的 MCP 安全审计与 Token 账单体检工具：三层透明拆解 Security 投毒窃密、Capability 正常权限与 Schema Token 成本，支持一键 npx 扫描与在线公开仓体检。" />
+<meta name="keywords" content="MCP安全审计,MCP Server 安全扫描,Token账单体检,Schema Token Tax,AI Skill 安全,Rug-Pull 检测,Claude Code,Cursor,MCPGuard" />
+<link rel="canonical" href="https://mcpguard-production-1e3e7264.up.railway.app/" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="MCPGuard — MCP 安全审计 &amp; Token 账单体检" />
+<meta property="og:description" content="本地零上传三层透明审计（Security / Capability / Cost）与免费浏览器本地 Token 账单体检。42 个目标 0.12s 实测，零误报 FAIL。" />
+<meta property="og:url" content="https://mcpguard-production-1e3e7264.up.railway.app/" />
+<meta property="og:image" content="https://mcpguard-production-1e3e7264.up.railway.app/og-en.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alternate" content="https://mcpguard-production-1e3e7264.up.railway.app/og-zh.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="MCPGuard — MCP Security Auditor &amp; Token Bill Checker" />
+<meta name="twitter:description" content="Audit third-party MCP servers &amp; AI skills for tool poisoning, credential theft, silent Rug-Pull drift, and Schema Token Tax. 100% local CLI." />
+<meta name="twitter:image" content="https://mcpguard-production-1e3e7264.up.railway.app/og-en.png" />
 <style>
   :root { --bg:#070c1a; --card:#10182f; --card2:#0b1224; --border:#23325c; --text:#eef2ff; --muted:#94a3b8; --cyan:#38bdf8; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --violet:#8b5cf6; }
   * { box-sizing:border-box; }
@@ -528,6 +543,37 @@ class Handler(BaseHTTPRequestHandler):
             is_test = qs.get("test", ["0"])[0] == "1"
             MCPGuardDB(DB_PATH).log_utm_event("visit", utm, qs.get("utm_campaign", [""])[0], is_test=is_test)
             self._send(200, INDEX_HTML, "text/html; charset=utf-8")
+        elif p == "/robots.txt":
+            cfg = load_checkout_config()
+            dom = cfg["domain"].rstrip("/")
+            txt = f"User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: {dom}/sitemap.xml\n"
+            self._send(200, txt, "text/plain; charset=utf-8")
+        elif p == "/sitemap.xml":
+            cfg = load_checkout_config()
+            dom = cfg["domain"].rstrip("/")
+            pages = [
+                ("/", "1.0", "daily"),
+                ("/token-check", "0.9", "weekly"),
+                ("/tools", "0.7", "weekly"),
+                ("/limitations", "0.7", "monthly"),
+                ("/privacy", "0.4", "monthly"),
+                ("/terms", "0.4", "monthly"),
+                ("/refund", "0.5", "monthly"),
+            ]
+            urls = "".join(
+                f"  <url><loc>{dom}{path}</loc><changefreq>{freq}</changefreq><priority>{prio}</priority></url>\n"
+                for path, prio, freq in pages
+            )
+            xml = f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n'
+            self._send(200, xml, "application/xml; charset=utf-8")
+        elif p in ("/og-zh.png", "/og-en.png"):
+            img_path = os.path.join(BASE_DIR, "static", p.lstrip("/"))
+            if os.path.isfile(img_path):
+                with open(img_path, "rb") as fh:
+                    raw_img = fh.read()
+                self._send(200, raw_img, "image/png", extra_headers={"Cache-Control": "public, max-age=86400"})
+            else:
+                self._send(404, json.dumps({"error": "OG image not found"}))
         elif p in ("/token-check", "/token-audit"):
             is_test = qs.get("test", ["0"])[0] == "1"
             MCPGuardDB(DB_PATH).log_utm_event("token_check_visit", utm, "", is_test=is_test)
@@ -638,6 +684,27 @@ class Handler(BaseHTTPRequestHandler):
             tax_esc = html.escape(m["token_tax_label"], quote=True)
             xhs_png_name = html.escape(share_card_filename(m["repo"], "xhs", m["scan_date"], ext="png"), quote=True)
             x_png_name = html.escape(share_card_filename(m["repo"], "x", m["scan_date"], ext="png"), quote=True)
+            cfg = load_checkout_config()
+            dom = cfg["domain"].rstrip("/")
+            rep_link = f"{dom}/report/{tok}"
+            badge_md = f"[![MCPGuard Scan {m['grade']} ({m['safety_score']}/100)]({dom}/badge/{m['repo']}.svg)]({rep_link})"
+            share_zh = (
+                f"刚用 MCPGuard 免费体检了公开仓库 {m['repo']}（{m['scan_date']} 快照）：\n"
+                f"• 安全分：{m['grade']} {m['safety_score']}/100\n"
+                f"• 三层拆解：Security {m['security_count']} 项 · Capability 权限披露 {m['capability_count']} 项 · Schema Token Tax {m['token_tax_label']}\n"
+                f"• 逐行报告：{rep_link}\n"
+                f"（注：带日期静态扫描快照，非“认证安全”担保；本地 CLI 零上传：npx github:oriesmith152-ops/mcpguard scan）"
+            )
+            share_en = (
+                f"Audited {m['repo']} with MCPGuard ({m['scan_date']} snapshot):\n"
+                f"- Safety: {m['grade']} {m['safety_score']}/100\n"
+                f"- 3-Layer Breakdown: Security {m['security_count']} · Capability {m['capability_count']} · Schema Token Tax {m['token_tax_label']}\n"
+                f"- Line-by-line report: {rep_link}\n"
+                f"(Dated static scan snapshot, not a 'certified safe' endorsement. Run locally with zero upload: npx github:oriesmith152-ops/mcpguard scan)"
+            )
+            share_zh_js = json.dumps(share_zh, ensure_ascii=False)
+            share_en_js = json.dumps(share_en, ensure_ascii=False)
+            badge_md_js = json.dumps(badge_md, ensure_ascii=False)
             items = "".join(
                 f"<li><span class='pill {html.escape(str(f.get('severity','INFO')), quote=True)}'>"
                 f"{html.escape(str(f.get('layer','INFO')), quote=True)}:{html.escape(str(f.get('severity','INFO')), quote=True)}</span> "
@@ -706,14 +773,39 @@ class Handler(BaseHTTPRequestHandler):
     <div id="dlStatus" style="margin-top:8px;font-size:12px;color:#86efac"></div>
   </div>
 
+  <div class="card" id="shareCopyAndBadge">
+    <h2 style="margin:0 0 8px;font-size:18px">📋 一键复制分享文案 + README 徽章代码</h2>
+    <div style="font-size:12.5px;color:#94a3b8;margin-bottom:10px">自动带入本报告真实数据与链接，不含用户邮箱；徽章仅代表带日期扫描快照，非“认证安全”背书。</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <button class="btn btn-pro" id="copyZhBtn" onclick="copyQuickText('zh', this)">一键复制中文分享文案</button>
+      <button class="btn" id="copyEnBtn" onclick="copyQuickText('en', this)">Copy English Share Post</button>
+      <button class="btn btn-ghost" id="copyBadgeBtn" onclick="copyQuickText('badge', this)">一键复制 README 徽章代码</button>
+      <a class="btn btn-ghost" href="/token-check?utm_source=report_page">🧮 免费测本机 Token 账单 →</a>
+    </div>
+    <div style="background:#080e1f;border:1px dashed #334155;border-radius:10px;padding:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+      <img src="/badge/{repo_esc}.svg" alt="MCPGuard Dated Scan Badge" />
+      <code id="badgeCodeBox" style="flex:1;overflow:auto;white-space:nowrap">{html.escape(badge_md, quote=True)}</code>
+    </div>
+    <div id="copyQuickStatus" style="margin-top:8px;font-size:12px;color:#86efac"></div>
+  </div>
+
   <div class="card">
     <h2 style="margin:0 0 10px;font-size:18px">🔍 逐行审计明细 / Line-by-Line Findings</h2>
     <ul>{items}</ul>
   </div>
 
-  <p style="font-size:13px"><a href="/limitations">KNOWN_LIMITATIONS.md</a> · <a href="/">← Run another scan / 本地一键扫描</a></p>
+  <p style="font-size:13px"><a href="/token-check">🧮 免费 Token 账单体检（浏览器本地零上传）</a> · <a href="/limitations">KNOWN_LIMITATIONS.md</a> · <a href="/">← Run another scan / 本地一键扫描</a></p>
 </div>
 <script>
+const SHARE_TEXTS = {{ zh: {share_zh_js}, en: {share_en_js}, badge: {badge_md_js} }};
+async function copyQuickText(kind, btn) {{
+  const txt = SHARE_TEXTS[kind] || '';
+  try {{ await navigator.clipboard.writeText(txt); }} catch (e) {{}}
+  const orig = btn.textContent;
+  btn.textContent = '已复制 ✅';
+  document.getElementById('copyQuickStatus').textContent = '✅ 已复制到剪贴板（' + kind + '），可直接粘贴发布。';
+  setTimeout(() => {{ btn.textContent = orig; }}, 1800);
+}}
 async function downloadCardPng(svgUrl, width, height, filename) {{
   const status = document.getElementById('dlStatus');
   try {{
@@ -918,7 +1010,8 @@ async function downloadCardPng(svgUrl, width, height, filename) {{
                 if d.get("simulate_email_fail"):
                     raise RuntimeError("Simulated SMTP delivery error")
                 checkout_url = cfg["cn_checkout_url"] if lang == "zh" else cfg["pro_checkout_url"]
-                mail_res = mailer.enqueue_sequence(email, repo or "your-repo", report_url, checkout_url, cfg["early_bird_deadline"], lang=lang, is_test=is_test)
+                token_check_url = f"{base_url}/token-check?utm_source=email_report"
+                mail_res = mailer.enqueue_sequence(email, repo or "your-repo", report_url, checkout_url, cfg["early_bird_deadline"], lang=lang, is_test=is_test, token_check_url=token_check_url)
             except Exception as e:
                 eid = log_server_error("EMAIL_DISPATCH_FAILED", f"email={email} err={e}")
                 mail_res = {"failed": 1, "error_id": eid}

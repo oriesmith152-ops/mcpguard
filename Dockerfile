@@ -7,6 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
     MCPGUARD_DATA_DIR=/app/data
 
 COPY scanner.py server.py cli.py license.py mailer.py dodo_webhook.py share_card.py token_check.py checkout_config.json KNOWN_LIMITATIONS.md ./
+COPY static ./static
 
 RUN mkdir -p /app/data
 

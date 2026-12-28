@@ -652,6 +652,26 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
                     self.assertIn(f"/report/{tok}/card/x.svg", page)
                     self.assertIn("downloadCardPng", page)
                     self.assertIn("带日期扫描快照", page)
+                    self.assertIn("一键复制分享文案", page)
+                    self.assertIn("一键复制 README 徽章代码", page)
+                    self.assertIn("copyQuickText", page)
+                    self.assertIn("/token-check?utm_source=report_page", page)
+
+                # Verify SEO routes: robots.txt, sitemap.xml, og-zh.png, og-en.png
+                with urllib.request.urlopen(f"{base}/robots.txt", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertIn("Sitemap:", r.read().decode("utf-8"))
+                with urllib.request.urlopen(f"{base}/sitemap.xml", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    sm = r.read().decode("utf-8")
+                    self.assertIn("<urlset", sm)
+                    self.assertIn("/token-check", sm)
+                    self.assertIn("/tools", sm)
+                for og_p in ("/og-zh.png", "/og-en.png"):
+                    with urllib.request.urlopen(f"{base}{og_p}", timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertEqual(r.headers.get("Content-Type"), "image/png")
+                        self.assertTrue(r.read(8) == b"\x89PNG\r\n\x1a\n")
 
                 with urllib.request.urlopen(f"{base}/report/{tok}/card/xhs.svg?download=1", timeout=5) as r:
                     self.assertEqual(r.status, 200)
@@ -832,6 +852,7 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
                     self.assertTrue(all(x["status"] == "sent_brevo_api" and x["is_test"] for x in body["results"]))
                     self.assertEqual(len(sent_payloads), 3)
                     self.assertIn("SELF-TEST 1/3", sent_payloads[0]["subject"])
+                    self.assertIn("/token-check?utm_source=email_report", sent_payloads[0]["textContent"])
                     self.assertIn("SELF-TEST 2/3", sent_payloads[1]["subject"])
                     self.assertIn("SELF-TEST 3/3", sent_payloads[2]["subject"])
                     # Zero pollution of real email leads or UTM stats

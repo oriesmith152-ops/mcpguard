@@ -28,6 +28,8 @@ TEMPLATES = {
             "It includes the line-by-line Security findings, Capability disclosures, per-tool schema token cost, "
             "and the fixes worth doing first. Remember that Capability means \"this permission exists,\" not \"this tool is malicious,\" "
             "and static analysis cannot prove runtime safety.\n\n"
+            "Want to measure your full MCP config's monthly schema token overhead right in your browser (100% local, zero upload)? "
+            "Try the free MCP Token Bill Checker: {token_check_url}\n\n"
             "If you install MCP servers or skills regularly, Pro adds cross-agent batch scanning and a local Rug-Pull baseline "
             "that alerts you when an installed tool silently changes. The 72-hour early-bird price is $29 instead of $39 until "
             "{early_bird_deadline}: {checkout_url}\n\n"
@@ -54,6 +56,7 @@ TEMPLATES = {
             "你好，\n\n你的 MCPGuard 完整报告已经生成：{report_url}\n\n"
             "报告包含逐行 Security 问题、Capability 权限披露、每个工具的 Schema Token 成本，以及建议优先修复的项目。"
             "请注意，Capability 只表示“这项权限存在”，不等于“这个工具是恶意的”；静态扫描也不能证明运行时绝对安全。\n\n"
+            "想免费算清你整份 MCP 配置每轮占多少 Schema Token 与月度浪费清单？可直接使用纯浏览器本地算分的 Token 账单体检（零上传）：{token_check_url}\n\n"
             "如果你经常安装 MCP Server 或 Skill，Pro 可以提供跨 Agent 批量扫描，并通过本地 Rug-Pull 基线在已安装工具被静默修改时发出告警。"
             "72 小时早鸟价为 ¥99（正式价 ¥149），截止时间为 {early_bird_deadline}：{checkout_url}\n\n"
             "如果发现误报，直接回复公开仓库链接即可。真实误报案例比夸奖更能帮助我改进规则。\n\n— MCPGuard",
@@ -183,7 +186,7 @@ class EmailSequenceManager:
             except Exception:
                 pass
 
-    def enqueue_sequence(self, email, repo_name, report_url, checkout_url, deadline, lang="en", is_test=False):
+    def enqueue_sequence(self, email, repo_name, report_url, checkout_url, deadline, lang="en", is_test=False, token_check_url=None):
         lang = "zh" if lang == "zh" else "en"
         now = datetime.now(timezone.utc)
         ctx = {
@@ -191,6 +194,7 @@ class EmailSequenceManager:
             "report_url": report_url,
             "checkout_url": checkout_url,
             "early_bird_deadline": deadline,
+            "token_check_url": token_check_url or "https://mcpguard-production-1e3e7264.up.railway.app/token-check?utm_source=email_report",
         }
         plan = [
             ("email_1", now, 0),
@@ -280,6 +284,7 @@ class EmailSequenceManager:
         checkout_url: str = "https://afdian.com/item/fadbabc8028711f28415525400c8052f",
         deadline: str = "72h-early-bird",
         lang: str = "zh",
+        token_check_url: str = "https://mcpguard-production-1e3e7264.up.railway.app/token-check?utm_source=email_report",
     ) -> dict:
         """Send all 3 sequence emails (report, +48h, day5) immediately via Brevo API for production verification.
         Tagged is_test=1 and never writes to email_leads or utm_events (zero pollution of real metrics).
@@ -291,6 +296,7 @@ class EmailSequenceManager:
             "report_url": report_url,
             "checkout_url": checkout_url,
             "early_bird_deadline": deadline,
+            "token_check_url": token_check_url,
         }
         steps = [
             ("email_1", "[SELF-TEST 1/3 Report] "),
