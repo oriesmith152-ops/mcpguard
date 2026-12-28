@@ -5,10 +5,14 @@ import html
 import json
 import os
 import re
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from ai_check import render_ai_check_html
 from dodo_webhook import process_dodo_event, verify_standard_webhook
+from health_monitor import run_health_check
 from license import LicenseStore, issue_license_key
 from mailer import EmailSequenceManager
 from scanner import MCPGuardDB, render_svg_badge, run_full_scan, scan_github_repo, scan_text, to_sarif
@@ -554,6 +558,7 @@ class Handler(BaseHTTPRequestHandler):
             pages = [
                 ("/", "1.0", "daily"),
                 ("/token-check", "0.9", "weekly"),
+                ("/ai-check", "0.8", "weekly"),
                 ("/tools", "0.7", "weekly"),
                 ("/limitations", "0.7", "monthly"),
                 ("/privacy", "0.4", "monthly"),
@@ -578,6 +583,10 @@ class Handler(BaseHTTPRequestHandler):
             is_test = qs.get("test", ["0"])[0] == "1"
             MCPGuardDB(DB_PATH).log_utm_event("token_check_visit", utm, "", is_test=is_test)
             self._send(200, render_token_check_html(load_checkout_config()), "text/html; charset=utf-8")
+        elif p == "/ai-check":
+            is_test = qs.get("test", ["0"])[0] == "1"
+            MCPGuardDB(DB_PATH).log_utm_event("ai_check_visit", utm, "", is_test=is_test)
+            self._send(200, render_ai_check_html(load_checkout_config()), "text/html; charset=utf-8")
         elif p == "/tools":
             is_test = qs.get("test", ["0"])[0] == "1"
             MCPGuardDB(DB_PATH).log_utm_event("tools_visit", utm, "", is_test=is_test)
@@ -956,6 +965,18 @@ async function downloadCardPng(svgUrl, width, height, filename) {{
                 is_test=bool(d.get("is_test", False)),
             )
             self._send(200, json.dumps({"ok": True}))
+        elif p == "/api/ai-check-waitlist":
+            email = (d.get("email") or "").strip()
+            utm = (d.get("utm_source") or "direct").strip()
+            light = (d.get("light") or "YELLOW").strip().upper()[:16]
+            is_test = bool(d.get("is_test", False))
+            if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+                self._send(400, json.dumps({"ok": False, "error": "请输入有效的邮箱地址"}, ensure_ascii=False))
+                return
+            db = MCPGuardDB(DB_PATH)
+            db.add_email_lead(email, f"fake_door:ai_check:{light}", utm, is_test=is_test)
+            db.log_utm_event("fake_door_waitlist", utm, f"ai_beginner_check_9_9:{light}", user_key=email, is_test=is_test)
+            self._send(200, json.dumps({"ok": True, "product": "ai_beginner_check", "light": light}, ensure_ascii=False))
         elif p == "/api/scan-repo":
             db = MCPGuardDB(DB_PATH)
             is_test = bool(d.get("is_test", False))
@@ -1052,6 +1073,37 @@ async function downloadCardPng(svgUrl, width, height, filename) {{
             self._send(404, json.dumps({"error": "not found"}))
 
 
+def _start_background_monitor():
+    """Cross-site background health monitor for ChronosMind when Brevo API key is present."""
+    if os.environ.get("MCPGUARD_DISABLE_MONITOR") == "1" or not os.environ.get("BREVO_API_KEY", "").strip():
+        return
+    interval = max(60, int(os.environ.get("MONITOR_INTERVAL_SEC", "600")))
+    peer_url = os.environ.get("CHRONOSMIND_HEALTH_URL", "https://chronosmind-production.up.railway.app/api/health").strip()
+    state_path = os.path.join(DATA_DIR, "monitor_state.json")
+
+    def _loop():
+        time.sleep(30)
+        while True:
+            try:
+                rep = run_health_check(
+                    targets=[{"name": "ChronosMind", "url": peer_url}],
+                    state_path=state_path,
+                    cooldown_minutes=60,
+                )
+                if not rep["all_ok"] or rep["notifications"]:
+                    print(
+                        f"[health_monitor] checked_at={rep['checked_at']} all_ok={rep['all_ok']} "
+                        f"notifications={len(rep['notifications'])}",
+                        flush=True,
+                    )
+            except Exception as e:
+                print(f"[health_monitor] loop error: {type(e).__name__}", flush=True)
+            time.sleep(interval)
+
+    t = threading.Thread(target=_loop, name="chronosmind-health-monitor", daemon=True)
+    t.start()
+
+
 def main():
     global DB_PATH, DATA_DIR, ERROR_LOG_PATH, BIND_HOST
     ap = argparse.ArgumentParser(description="MCPGuard v2.2 Commercial Server")
@@ -1065,6 +1117,7 @@ def main():
         DATA_DIR = os.path.dirname(os.path.abspath(DB_PATH))
         ERROR_LOG_PATH = os.path.join(DATA_DIR, "errors.log")
     os.makedirs(DATA_DIR, exist_ok=True)
+    _start_background_monitor()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"MCPGuard v2.2 listening on http://{args.host}:{args.port} (db={DB_PATH})", flush=True)
     srv.serve_forever()

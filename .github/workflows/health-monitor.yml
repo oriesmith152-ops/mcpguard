@@ -1,0 +1,25 @@
+name: Dual-Site Health Monitor
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  check-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check MCPGuard & ChronosMind /api/health (Email alert via Brevo on failure)
+        env:
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          ALERT_EMAIL: oriesmith152@gmail.com
+          SMTP_FROM: oriesmith152@gmail.com
+        run: python3 health_monitor.py --cooldown-minutes 0

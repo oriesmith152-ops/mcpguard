@@ -939,6 +939,138 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
                 httpd.server_close()
                 server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST = orig_db, orig_err, orig_host
 
+    def test_ai_check_fake_door_landing_and_waitlist(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        import server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dbp = os.path.join(tmp, "aicheck.db")
+            orig_db, orig_err, orig_host = server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST
+            server.DB_PATH = dbp
+            server.ERROR_LOG_PATH = os.path.join(tmp, "errors.log")
+            server.BIND_HOST = "127.0.0.1"
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                with urllib.request.urlopen(f"{base}/ai-check?utm_source=xiaohongshu&test=1", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    page = r.read().decode("utf-8")
+                self.assertIn("AI 小白安全体检", page)
+                self.assertIn("¥9.9", page)
+                self.assertIn("本地零上传说明", page)
+                self.assertIn("submitWaitlist", page)
+
+                with urllib.request.urlopen(f"{base}/sitemap.xml", timeout=5) as r:
+                    self.assertIn("/ai-check", r.read().decode("utf-8"))
+
+                # Invalid email rejected 400
+                bad = urllib.request.Request(
+                    f"{base}/api/ai-check-waitlist",
+                    data=json.dumps({"email": "not-an-email"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad, timeout=5)
+                self.assertEqual(ctx.exception.code, 400)
+
+                # Valid test waitlist entry recorded and isolated from real leads
+                ok_req = urllib.request.Request(
+                    f"{base}/api/ai-check-waitlist",
+                    data=json.dumps({"email": "test-user@example.com", "utm_source": "xiaohongshu", "light": "RED", "is_test": True}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(ok_req, timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    body = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(body["ok"])
+                db = MCPGuardDB(dbp)
+                self.assertEqual(db.leads_count(include_test=False), 0)
+                self.assertEqual(db.leads_count(include_test=True), 1)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST = orig_db, orig_err, orig_host
+
+    def test_dual_site_health_monitor_alert_dedup_and_recovery(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import health_monitor
+
+        class MockHealth(BaseHTTPRequestHandler):
+            def do_GET(self):
+                raw = json.dumps({"ok": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, fmt, *args):
+                pass
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), MockHealth)
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        sent_calls = []
+
+        def fake_brevo(api_key, sender, to_email, subject, body):
+            sent_calls.append({"to": to_email, "subject": subject, "body": body})
+            return 201
+
+        try:
+            targets = [
+                {"name": "MCPGuard", "url": f"http://127.0.0.1:{port}/api/health"},
+                {"name": "ChronosMind", "url": f"http://127.0.0.1:{port}/api/health"},
+            ]
+            with tempfile.TemporaryDirectory() as tmp:
+                state_path = os.path.join(tmp, "monitor_state.json")
+                with patch.dict(os.environ, {"BREVO_API_KEY": "brevo-dummy-unit-test-token"}, clear=False), \
+                     patch.object(health_monitor, "_send_via_brevo_api", side_effect=fake_brevo):
+                    # 1. Both UP -> 0 emails
+                    r1 = health_monitor.run_health_check(targets=targets, state_path=state_path, retries=0, retry_delay=0)
+                    self.assertTrue(r1["all_ok"])
+                    self.assertEqual(len(sent_calls), 0)
+
+                    # 2. ChronosMind DOWN -> 1 ALERT email to support email
+                    r2 = health_monitor.run_health_check(
+                        targets=targets, state_path=state_path, simulate_down="ChronosMind", retries=0, retry_delay=0
+                    )
+                    self.assertFalse(r2["all_ok"])
+                    self.assertEqual(len(sent_calls), 1)
+                    self.assertIn("[ALERT]", sent_calls[0]["subject"])
+                    self.assertIn("ChronosMind", sent_calls[0]["subject"])
+                    self.assertEqual(sent_calls[0]["to"], "oriesmith152@gmail.com")
+
+                    # 3. Still DOWN within cooldown -> suppressed (still 1 email)
+                    r3 = health_monitor.run_health_check(
+                        targets=targets, state_path=state_path, simulate_down="ChronosMind", cooldown_minutes=60, retries=0, retry_delay=0
+                    )
+                    self.assertFalse(r3["all_ok"])
+                    self.assertEqual(len(sent_calls), 1)
+
+                    # 4. Recovered -> 1 RECOVERY email
+                    r4 = health_monitor.run_health_check(targets=targets, state_path=state_path, retries=0, retry_delay=0)
+                    self.assertTrue(r4["all_ok"])
+                    self.assertEqual(len(sent_calls), 2)
+                    self.assertIn("[RECOVERY]", sent_calls[1]["subject"])
+
+                    # 5. Never leak secret into returned report or state file
+                    with open(state_path, encoding="utf-8") as fh:
+                        serialized = json.dumps(r2) + fh.read()
+                    self.assertNotIn("brevo-dummy-unit-test-token", serialized)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
