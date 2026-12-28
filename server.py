@@ -89,6 +89,15 @@ def load_checkout_config():
                 default.update(json.load(f))
         except Exception:
             pass
+    for env_k, cfg_k in (
+        ("MCPGUARD_PRO_CHECKOUT_URL", "pro_checkout_url"),
+        ("MCPGUARD_TEAM_CHECKOUT_URL", "team_checkout_url"),
+        ("MCPGUARD_CN_CHECKOUT_URL", "cn_checkout_url"),
+        ("MCPGUARD_MANUAL_AUDIT_URL", "manual_audit_checkout_url"),
+    ):
+        val = os.environ.get(env_k, "").strip()
+        if val:
+            default[cfg_k] = val
     return default
 
 

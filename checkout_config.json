@@ -21,28 +21,36 @@
       "name": "Railway",
       "category": "云部署托管",
       "tested_note": "MCPGuard 与 ChronosMind 均通过 Dockerfile + railway.toml 托管于 Railway，支持持久化 Volume 与自动重部署；实测 Hobby 计划限制出站 587/2525 SMTP 端口，需改用 HTTPS 邮件 API。",
-      "affiliate_url": "[AFFILIATE_RAILWAY_URL]"
+      "official_url": "https://railway.com",
+      "affiliate_url": "",
+      "affiliate_status": "Affiliate 待申请"
     },
     {
       "id": "brevo",
       "name": "Brevo Transactional Email API",
       "category": "事务邮件 API",
       "tested_note": "用于替代被云平台封禁的 SMTP 端口，经 HTTPS POST /v3/smtp/email 实测稳定交付离线 Ed25519 License 邮件与体检报告。",
-      "affiliate_url": "[AFFILIATE_BREVO_URL]"
+      "official_url": "https://www.brevo.com",
+      "affiliate_url": "",
+      "affiliate_status": "Affiliate 待申请"
     },
     {
       "id": "dodo-payments",
       "name": "Dodo Payments",
       "category": "海外 MoR 收款",
       "tested_note": "面向独立开发者的海外 Merchant of Record 通道，已按官方 Standard Webhooks 规范完成验签与幂等发卡联调。",
-      "affiliate_url": "[AFFILIATE_DODO_URL]"
+      "official_url": "https://dodopayments.com",
+      "affiliate_url": "",
+      "affiliate_status": "Affiliate 待申请"
     },
     {
-      "id": "agent-clients",
-      "name": "Claude Code / Cursor / Antigravity MCP 工作流",
-      "category": "AI 编码客户端",
-      "tested_note": "ChronosMind 实测在 Antigravity 与 Claude Code 双客户端共享本地 SQLite MCP 记忆，跨工具召回 12/12 命中且零上传。",
-      "affiliate_url": "[AFFILIATE_AI_TOOLS_URL]"
+      "id": "mcp-spec",
+      "name": "Model Context Protocol (MCP) 生态工具链",
+      "category": "开放协议标准",
+      "tested_note": "ChronosMind 实测在 Antigravity 与 Claude Code 双客户端共享本地 SQLite MCP 记忆，100 条压测 30/30 跨工具命中、均值 175 Token、零泄露。",
+      "official_url": "https://modelcontextprotocol.io",
+      "affiliate_url": "",
+      "affiliate_status": "开源标准直链（无返佣）"
     }
   ]
 }

@@ -572,12 +572,21 @@ def render_tested_tools_html(cfg: dict) -> str:
         name = html.escape(str(item.get("name", "")))
         cat = html.escape(str(item.get("category", "")))
         note = html.escape(str(item.get("tested_note", "")))
-        url = str(item.get("affiliate_url", "")).strip()
-        is_bound = url.startswith("http://") or url.startswith("https://")
-        if is_bound:
-            cta = f'<a class="btn" href="{html.escape(url, quote=True)}" target="_blank" rel="noopener sponsored">访问实测入口（含 Affiliate）→</a>'
+        aff_url = str(item.get("affiliate_url", "")).strip()
+        off_url = str(item.get("official_url", "")).strip()
+        aff_status = html.escape(str(item.get("affiliate_status", "Affiliate 待申请")))
+        if aff_url.startswith("http://") or aff_url.startswith("https://"):
+            cta = (
+                f'<a class="btn" href="{html.escape(aff_url, quote=True)}" target="_blank" rel="noopener sponsored">访问实测入口（Affiliate）→</a>'
+                ' <span class="pill CAT">已启用返佣披露</span>'
+            )
+        elif off_url.startswith("http://") or off_url.startswith("https://"):
+            cta = (
+                f'<a class="btn" href="{html.escape(off_url, quote=True)}" target="_blank" rel="noopener noreferrer">访问官网 →</a>'
+                f' <span class="pill WAIT">{aff_status}</span>'
+            )
         else:
-            cta = '<span class="pill WAIT">Affiliate 链接待补充 · 仅展示真实使用记录</span>'
+            cta = f'<span class="pill WAIT">{aff_status}</span>'
         cards.append(
             '<div class="tool-card">'
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
@@ -585,7 +594,7 @@ def render_tested_tools_html(cfg: dict) -> str:
             f'<span class="pill CAT">{cat}</span>'
             '</div>'
             f'<p style="margin:10px 0 12px;color:#cbd5e1;font-size:13.5px;line-height:1.6">{note}</p>'
-            f'<div>{cta}</div>'
+            f'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">{cta}</div>'
             '</div>'
         )
 

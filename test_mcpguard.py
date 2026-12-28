@@ -696,9 +696,11 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
                     self.assertEqual(r.status, 200)
                     tools_html = r.read().decode("utf-8")
                     self.assertIn("Affiliate 利益披露", tools_html)
-                    self.assertIn("Railway", tools_html)
-                    self.assertIn("Brevo", tools_html)
-                    self.assertIn("Dodo Payments", tools_html)
+                    self.assertIn("https://railway.com", tools_html)
+                    self.assertIn("https://www.brevo.com", tools_html)
+                    self.assertIn("https://dodopayments.com", tools_html)
+                    self.assertIn("Affiliate 待申请", tools_html)
+                    self.assertNotIn("[AFFILIATE_", tools_html)
 
                 with urllib.request.urlopen(f"{base}/token-check", timeout=5) as r:
                     self.assertEqual(r.status, 200)
@@ -719,6 +721,54 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
                 httpd.server_close()
                 server.DB_PATH = orig_db
                 server.ERROR_LOG_PATH = orig_err
+
+    def test_dodo_live_switch_validation_masking_and_readme_links(self):
+        import dodo_live_switch as dls
+
+        # Rejects Dodo test checkout URL and malformed values
+        errs_bad = dls.validate_live_params(
+            "https://test.checkout.dodopayments.com/buy/pdt_test123",
+            "bad_id",
+            "not_whsec",
+        )
+        self.assertEqual(len(errs_bad), 3)
+
+        # Accepts valid Live parameters
+        fake_wh = "whsec_unit_test_fixture_only"
+        errs_ok = dls.validate_live_params(
+            "https://checkout.dodopayments.com/buy/pdt_live123456",
+            "pdt_live123456",
+            fake_wh,
+        )
+        self.assertEqual(errs_ok, [])
+        masked = dls.mask_secret(fake_wh)
+        self.assertNotIn(fake_wh, masked)
+        self.assertTrue(masked.startswith("whsec_"))
+
+        # Apply updates only pro_checkout_url in temp config and never writes webhook secret
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_p = os.path.join(tmp, "checkout_config.json")
+            with open(cfg_p, "w", encoding="utf-8") as f:
+                json.dump({"pro_checkout_url": "[CHECKOUT_URL]"}, f)
+            res = dls.apply_checkout_url(cfg_p, "https://checkout.dodopayments.com/buy/pdt_live123456", dry_run=False)
+            self.assertEqual(res["new_url"], "https://checkout.dodopayments.com/buy/pdt_live123456")
+            with open(cfg_p, encoding="utf-8") as fh:
+                raw = fh.read()
+            self.assertIn("https://checkout.dodopayments.com/buy/pdt_live123456", raw)
+            self.assertNotIn(fake_wh, raw)
+
+        # Verify MCPGuard README has all required links
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md"), encoding="utf-8") as fh:
+            readme_txt = fh.read()
+        for needle in (
+            "https://mcpguard-production-1e3e7264.up.railway.app/token-check",
+            "https://afdian.com/item/af2b4d3e02a311f2af92525400c8052f",
+            "https://afdian.com/a/mcpguard",
+            "https://chronosmind-production.up.railway.app/benchmark",
+            "30/30",
+            "175.1",
+        ):
+            self.assertIn(needle, readme_txt)
 
 
 if __name__ == "__main__":
