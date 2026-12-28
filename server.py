@@ -70,7 +70,7 @@ def load_checkout_config():
         "pro_checkout_url": "[CHECKOUT_URL]",
         "team_checkout_url": "[CHECKOUT_URL]",
         "cn_checkout_url": "https://afdian.com/item/fadbabc8028711f28415525400c8052f",
-        "manual_audit_checkout_url": "[MANUAL_AUDIT_CHECKOUT_URL]",
+        "manual_audit_checkout_url": "https://afdian.com/item/af2b4d3e02a311f2af92525400c8052f",
         "support_email": "oriesmith152@gmail.com",
         "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
         "install_command": "npx github:oriesmith152-ops/mcpguard scan",
@@ -267,7 +267,7 @@ INDEX_HTML = r"""<!doctype html>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
         <div style="font-size:22px;font-weight:800;color:#38bdf8">¥299 <span style="font-size:12px;color:#94a3b8;font-weight:600">/ 次</span></div>
-        <a class="btn btn-pro" id="manualAuditBtn" href="mailto:oriesmith152@gmail.com?subject=MCPGuard%20%E4%BA%BA%E5%B7%A5%E5%AE%A1%E8%AE%A1%20%C2%A5299%20%E5%BF%AB%E9%80%9F%E6%A1%A3" target="_blank" onclick="trackCheckout('manual_audit_299')">预约人工审计 ¥299 快速档 →</a>
+        <a class="btn btn-pro" id="manualAuditBtn" href="https://afdian.com/item/af2b4d3e02a311f2af92525400c8052f" target="_blank" onclick="trackCheckout('manual_audit_299')">预约人工审计 ¥299 快速档 →</a>
       </div>
     </div>
     <div style="margin-top:14px;background:#080e1f;border:1px solid #1e2d55;border-radius:10px;padding:12px 14px;font-size:12.5px;color:#cbd5e1;line-height:1.6">

@@ -675,11 +675,15 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
                     urllib.request.urlopen(f"{base}/report/doesnotexist/card/xhs.svg", timeout=5)
                 self.assertEqual(ctx.exception.code, 404)
 
-                # Verify Task 1 (¥299 manual audit entry + /tools affiliate placeholder) & Task 3 (/token-check standalone page)
+                # Verify Task 1 (¥299 manual audit entry + /tools affiliate placeholder) & Task 3 (/token-check standalone page + 3:4 share card)
+                cfg = server.load_checkout_config()
+                self.assertEqual(cfg["manual_audit_checkout_url"], "https://afdian.com/item/af2b4d3e02a311f2af92525400c8052f")
+
                 with urllib.request.urlopen(f"{base}/", timeout=5) as r:
                     home = r.read().decode("utf-8")
                     self.assertIn("人工审计 ¥299 快速档", home)
                     self.assertIn('id="manualAuditBtn"', home)
+                    self.assertIn("https://afdian.com/item/af2b4d3e02a311f2af92525400c8052f", home)
                     self.assertIn('href="/tools"', home)
                     self.assertIn('href="/token-check"', home)
                     # Existing prices strictly unchanged
@@ -705,7 +709,11 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
                     self.assertIn("月度浪费清单", tc_html)
                     self.assertIn("Prompt Caching", tc_html)
                     self.assertIn("https://chronosmind-production.up.railway.app/?utm_source=token_check", tc_html)
-                    self.assertIn("75 Token", tc_html)
+                    self.assertIn("175 Token", tc_html)
+                    self.assertIn("downloadTokenCardPng", tc_html)
+                    self.assertIn("downloadTokenCardSvg", tc_html)
+                    self.assertIn('width="1080" height="1440"', tc_html)
+                    self.assertIn("不含配置原文", tc_html)
             finally:
                 httpd.shutdown()
                 httpd.server_close()

@@ -120,6 +120,30 @@ TOKEN_CHECK_TEMPLATE = r"""<!doctype html>
       <h2>3. 月度浪费清单 &amp; 优先瘦身动作</h2>
       <div id="wasteList"></div>
     </div>
+
+    <div class="card" id="shareCardSection">
+      <h2>
+        <span>4. 导出小红书 3:4 分享卡 (1080×1440)</span>
+        <div class="bar">
+          <button class="btn btn-pro" onclick="downloadTokenCardPng()">下载小红书 3:4 PNG</button>
+          <button class="btn btn-ghost" onclick="downloadTokenCardSvg()">下载 3:4 SVG</button>
+        </div>
+      </h2>
+      <div style="font-size:12.5px;color:#94a3b8;margin-bottom:12px">
+        🔒 分享卡在浏览器本地实时渲染，数据与上方体检结果完全一致，<strong>只展示汇总数字与工具名，绝不含你的配置原文、参数、环境变量或个人隐私</strong>。
+      </div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">
+        <div style="width:300px;max-width:100%;border:1px solid #26396b;border-radius:14px;overflow:hidden;background:#070c1a">
+          <img id="tokenCardPreview" alt="MCP Token 账单体检小红书 3:4 分享卡" style="width:100%;height:auto;display:block" />
+        </div>
+        <div style="flex:1;min-width:240px;font-size:13px;color:#cbd5e1;line-height:1.7">
+          <div>• 尺寸：<strong>1080 × 1440（标准小红书 3:4 竖图）</strong></div>
+          <div>• 内容：单轮 Schema Token、条件月度估算、Top 5 工具占位排行、优先瘦身节省预估、体检日期与 MCPGuard 标识</div>
+          <div>• 口径：条件算术估算（含 Prompt Caching 说明），不含配置原文与任何敏感信息</div>
+          <div id="cardExportStatus" style="margin-top:10px;color:#86efac;font-weight:700"></div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <section class="chronos-cta">
@@ -127,8 +151,8 @@ TOKEN_CHECK_TEMPLATE = r"""<!doctype html>
     <h2 style="margin:6px 0 10px;font-size:22px;color:#f8fafc">🧠 ChronosMind：AI 工具会忘，只记住现在仍然成立的事</h2>
     <p style="margin:0 0 14px;font-size:14px;color:#e2e8f0;line-height:1.65">
       清掉臃肿 MCP 工具能帮你省下固定 Schema Token；但真正吃光上下文的，往往是每次新对话反复粘贴项目架构、历史决策与避坑偏好。
-      <strong>ChronosMind</strong> 用本地双时间轴 SQLite + FTS5 BM25 跨 Antigravity / Claude Code / Cursor 共享记忆，旧方案变更自动淘汰（<code>SUPERSEDED</code>）。
-      双客户端实测：<strong>26 条记忆、6 条自动淘汰、12/12 跨工具命中、平均每次召回仅 75 Token、零旧记忆泄露</strong>（100% 本地零上传）。
+      <strong>ChronosMind</strong> 用本地双时间轴 SQLite + FTS5 BM25 跨 Antigravity / Claude Code / Cursor 共享记忆，旧方案与过期活动自动淘汰。
+      双客户端 100 条压测实测：<strong>100 条记忆（含冲突/改名/改价/改路径/临时过期）、30/30 跨工具精准命中、均值召回 175 Token、0 泄露</strong>（100% 本地零上传，<a href="__CM_URL__/benchmark" target="_blank">查看公开复现报告</a>）。
     </p>
     <div class="bar">
       <a class="btn btn-pro" href="__CM_URL__/?utm_source=token_check" target="_blank">前往 ChronosMind 免费试用 →</a>
@@ -153,6 +177,8 @@ TOKEN_CHECK_TEMPLATE = r"""<!doctype html>
 
 <script>
 let lastReportMd = '';
+let lastCardSvg = '';
+let lastCardDate = '';
 
 function estimateTokens(str) {
   const s = String(str || '');
@@ -312,6 +338,155 @@ function analyzeConfig() {
     `|---|---:|---:|---:|`,
     ...rows.map(r => `| ${r.name} | ${r.tok.toLocaleString()} | ${totalPerTurn ? ((r.tok / totalPerTurn) * 100).toFixed(1) : '0.0'}% | ${formatM(r.monthly)} |`),
   ].join('\n');
+
+  renderTokenShareCard(rows, totalPerTurn, totalMonthly, turns, bloatRows.length);
+}
+
+function sanitizeCardLabel(s, maxLen) {
+  let t = String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim();
+  // Strip any email or secret-like pattern defensively; card never renders raw config bodies
+  t = t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted]');
+  t = t.replace(/(sk-|ghp_|xkeysib-|MCPG-)[A-Za-z0-9_.-]+/g, '[redacted]');
+  if (t.length > maxLen) t = t.slice(0, maxLen - 1) + '…';
+  return escHtml(t);
+}
+
+function renderTokenShareCard(rows, totalPerTurn, totalMonthly, turns, bloatCount) {
+  const today = new Date().toISOString().slice(0, 10);
+  lastCardDate = today;
+  const top5 = rows.slice(0, 5);
+  const top2Save = rows.slice(0, 2).reduce((s, r) => s + r.tok, 0);
+  const top2Pct = totalPerTurn ? Math.round((top2Save / totalPerTurn) * 100) : 0;
+  const accent = totalPerTurn >= 4000 ? '#ef4444' : (totalPerTurn >= 1500 ? '#f59e0b' : '#22c55e');
+  const levelText = totalPerTurn >= 4000 ? '高 Schema 税 · 建议瘦身' : (totalPerTurn >= 1500 ? '中等占位 · 可按需裁剪' : '配置轻量 · 体积可控');
+
+  const barRows = top5.map((r, idx) => {
+    const y = 684 + idx * 88;
+    const pct = totalPerTurn ? ((r.tok / totalPerTurn) * 100) : 0;
+    const barW = Math.max(24, Math.round((pct / 100) * 610));
+    const nm = sanitizeCardLabel(r.name, 28);
+    const fill = r.tok >= 1500 ? '#ef4444' : (r.tok >= 600 ? '#f59e0b' : '#38bdf8');
+    return `
+    <rect x="84" y="${y}" width="912" height="72" rx="14" fill="#0b1328" stroke="#1e2d55" stroke-width="1"/>
+    <text x="106" y="${y + 30}" font-size="20" font-weight="700" fill="#f8fafc">${idx + 1}. ${nm}</text>
+    <text x="974" y="${y + 30}" text-anchor="end" font-size="20" font-weight="800" fill="#fde68a">${r.tok.toLocaleString()} tok (${pct.toFixed(1)}%)</text>
+    <rect x="106" y="${y + 44}" width="610" height="12" rx="6" fill="#172342"/>
+    <rect x="106" y="${y + 44}" width="${barW}" height="12" rx="6" fill="${fill}"/>
+    <text x="974" y="${y + 56}" text-anchor="end" font-size="15" fill="#94a3b8">月估算 ${escHtml(formatM(r.monthly))}</text>`;
+  }).join('');
+
+  const saveLine = rows.length >= 2
+    ? `禁用 Top 2 占位工具，每轮立省 ${top2Save.toLocaleString()} tok（占 ${top2Pct}%），按 ${turns.toLocaleString()} 轮/月约省 ${formatM(top2Save * turns)}`
+    : `共识别 ${rows.length} 项配置，单轮合计 ${totalPerTurn.toLocaleString()} tok（可用本地 CLI 扫描完整 tools/list）`;
+
+  lastCardSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440" viewBox="0 0 1080 1440" role="img" aria-label="MCPGuard Token Bill Audit 3:4 Share Card">
+  <defs>
+    <linearGradient id="tbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070c1a"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1b153c"/>
+    </linearGradient>
+    <linearGradient id="tbar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="${accent}"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1440" fill="url(#tbg)"/>
+  <rect width="1080" height="10" fill="url(#tbar)"/>
+  <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC','Segoe UI',sans-serif">
+    <rect x="56" y="48" width="290" height="50" rx="25" fill="#101a35" stroke="#2c3f75" stroke-width="1.5"/>
+    <text x="201" y="81" text-anchor="middle" font-size="23" font-weight="800" fill="#eef2ff">🧮 MCP Token 账单体检</text>
+    <rect x="816" y="52" width="208" height="42" rx="21" fill="#0b1328" stroke="#23325c" stroke-width="1.2"/>
+    <text x="920" y="79" text-anchor="middle" font-size="18" font-weight="700" fill="#7dd3fc">${escHtml(today)}</text>
+
+    <text x="56" y="156" font-size="38" font-weight="900" fill="#f8fafc">我的 MCP 工具 Schema Token 体检卡</text>
+    <text x="56" y="196" font-size="20" fill="#94a3b8">纯浏览器本地计算 · 零上传 · 仅展示汇总指标，不含配置原文</text>
+
+    <!-- Main KPI Summary -->
+    <rect x="56" y="226" width="968" height="352" rx="24" fill="#10182f" stroke="#26396b" stroke-width="1.5"/>
+    <rect x="88" y="256" width="320" height="42" rx="21" fill="#080e1f" stroke="${accent}" stroke-width="1.8"/>
+    <text x="248" y="283" text-anchor="middle" font-size="19" font-weight="800" fill="${accent}">${escHtml(levelText)}</text>
+
+    <text x="88" y="346" font-size="20" font-weight="700" fill="#94a3b8">单轮 Schema Token 合计</text>
+    <text x="88" y="418" font-size="68" font-weight="900" fill="#fde68a">${totalPerTurn.toLocaleString()} tok</text>
+
+    <text x="590" y="346" font-size="20" font-weight="700" fill="#94a3b8">条件月度估算（${turns.toLocaleString()} 轮/月）</text>
+    <text x="590" y="418" font-size="56" font-weight="900" fill="#fca5a5">${escHtml(formatM(totalMonthly))}</text>
+
+    <rect x="88" y="460" width="286" height="86" rx="14" fill="#080e1f" stroke="#1e2d55"/>
+    <text x="112" y="494" font-size="17" fill="#94a3b8">识别工具 / Server 数</text>
+    <text x="112" y="530" font-size="30" font-weight="800" fill="#38bdf8">${rows.length} 项</text>
+
+    <rect x="396" y="460" width="286" height="86" rx="14" fill="#080e1f" stroke="#1e2d55"/>
+    <text x="420" y="494" font-size="17" fill="#94a3b8">建议优先瘦身项</text>
+    <text x="420" y="530" font-size="30" font-weight="800" fill="#c4b5fd">${bloatCount} 项</text>
+
+    <rect x="704" y="460" width="288" height="86" rx="14" fill="#080e1f" stroke="#1e2d55"/>
+    <text x="728" y="494" font-size="17" fill="#94a3b8">隐私与上传</text>
+    <text x="728" y="530" font-size="28" font-weight="800" fill="#86efac">0 上传 (本地算)</text>
+
+    <!-- Top 5 Ranking -->
+    <text x="56" y="654" font-size="24" font-weight="800" fill="#e2e8f0">Top ${top5.length} 工具 Schema 占位排行（不含配置原文）</text>
+    ${barRows}
+
+    <!-- Savings Highlight -->
+    <rect x="56" y="1146" width="968" height="106" rx="18" fill="#131638" stroke="#6d28d9" stroke-width="1.5"/>
+    <text x="86" y="1186" font-size="20" font-weight="800" fill="#c4b5fd">💡 优先瘦身建议 &amp; 跨对话记忆省税</text>
+    <text x="86" y="1224" font-size="18" fill="#e2e8f0">${sanitizeCardLabel(saveLine, 60)}</text>
+
+    <!-- Footer -->
+    <rect x="56" y="1274" width="968" height="122" rx="18" fill="#080e1f" stroke="#26396b" stroke-width="1.2"/>
+    <text x="84" y="1314" font-size="17" font-weight="700" fill="#fbbf24">⚠ 条件算术估算（每轮 Token × 月轮次）；Prompt Caching 可降计费，但仍占上下文窗口</text>
+    <text x="84" y="1346" font-size="16" fill="#94a3b8">数据与页面实时一致 · 本图不含任何配置原文、密钥或用户邮箱 · 本地零上传</text>
+    <text x="84" y="1378" font-size="16" font-weight="700" fill="#38bdf8">🛡️ MCPGuard (/token-check) × 🧠 ChronosMind (100 条压测 30/30 命中 · 均值 175 tok)</text>
+  </g>
+</svg>`;
+
+  const preview = document.getElementById('tokenCardPreview');
+  preview.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(lastCardSvg);
+  document.getElementById('cardExportStatus').textContent = '';
+}
+
+function downloadTokenCardSvg() {
+  if (!lastCardSvg) return;
+  const blob = new Blob([lastCardSvg], { type: 'image/svg+xml;charset=utf-8' });
+  const a = document.createElement('a');
+  const fname = `mcpguard-token-bill-3x4-${lastCardDate || 'snapshot'}.svg`;
+  a.href = URL.createObjectURL(blob);
+  a.download = fname;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  document.getElementById('cardExportStatus').textContent = '✅ 已导出 3:4 SVG：' + fname;
+}
+
+function downloadTokenCardPng() {
+  if (!lastCardSvg) return;
+  const fname = `mcpguard-token-bill-3x4-${lastCardDate || 'snapshot'}.png`;
+  const blob = new Blob([lastCardSvg], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1440;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, 1080, 1440);
+    URL.revokeObjectURL(url);
+    canvas.toBlob(pngBlob => {
+      if (!pngBlob) { downloadTokenCardSvg(); return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(pngBlob);
+      a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      document.getElementById('cardExportStatus').textContent = '✅ 已导出小红书 3:4 PNG (1080×1440)：' + fname;
+    }, 'image/png');
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); downloadTokenCardSvg(); };
+  img.src = url;
 }
 
 function copyMarkdown() {
