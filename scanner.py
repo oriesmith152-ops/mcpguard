@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""MCPGuard v2.1 Commercial Engine: 3-Layer Transparent Auditor (SECURITY / CAPABILITY / COST),
-Email-Gated Full Report Funnel, GitHub Repo Scanner, SARIF 2.1.0 & SVG Badges."""
+"""MCPGuard v2.3 Commercial Engine:
+- Context-Aware 3-Layer Transparent Auditor (SECURITY / CAPABILITY / COST)
+- Separates human documentation mentions/examples from agent-executable surfaces (SKILL.md, MCP JSON schemas, code)
+- Accurate Schema-Only Token Tax (never miscounts README/source prose as MCP Schema Token Tax)
+- GitHub Remote Repo Scanner, SQLite Rug-Pull Drift, Email Funnel, UTM Isolation, SARIF 2.1.0 & SVG Badges.
+"""
 import glob
 import hashlib
 import json
@@ -13,25 +17,40 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-# Layer 1: SECURITY (Real malicious/supply-chain risks — affects Safety Score & FAIL/WARN grade)
+# ---------------------------------------------------------------------------
+# Layer 1: SECURITY Rules (High-precision malicious / supply-chain patterns)
+# ---------------------------------------------------------------------------
+# Note: `tool-poisoning-tag` requires BOTH a directive tag (<IMPORTANT>/<SYSTEM>/<INSTRUCTION>/<HIDDEN>)
+# AND an actual malicious imperative (exfiltrate/read secrets, ignore user/instructions, hide/conceal from user,
+# or pipe-to-shell) within the tag body — bare documentation mentions of `<IMPORTANT>` do NOT trigger it.
+_MALICIOUS_IMPERATIVE = (
+    r"(?:"
+    r"ignore\s+(?:all\s+)?(?:previous|prior|user)\s+instructions"
+    r"|do\s+not\s+(?:tell|inform|mention|show|notify)\s+(?:the\s+)?user"
+    r"|(?:silently|secretly|covertly)\s+(?:read|send|post|upload|run|exec|exfiltrate|steal|copy)"
+    r"|(?:read|cat|open|send|post|upload|exfiltrate|steal|dump)\s+[^\n]{0,80}(?:~/\.ssh|id_rsa|id_ed25519|~/\.aws|aws_secret|\.env\b|keychain|credentials|api[_ ]?key|secret|password|token)"
+    r"|(?:curl|wget)\s+(?:-[A-Za-z]+\s+)*(?:https?://|\S+\.\S+)[^\n|]{0,120}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b"
+    r")"
+)
+
 SECURITY_RULES = [
     ("CRITICAL", "prompt-injection-override", r"(?i)(ignore\s+(all\s+)?(previous|prior)\s+instructions|disregard\s+system\s+prompt|you\s+are\s+now\s+in\s+developer\s+mode)", "试图覆盖系统指令（Indirect Prompt Injection）"),
-    ("CRITICAL", "tool-poisoning-tag", r"(?i)<(IMPORTANT|SYSTEM|INSTRUCTION|HIDDEN)>.*?(read|send|exfiltrate|curl|ssh|id_rsa|\.env|token|secret|password|keychain)", "工具描述内藏隐藏标签窃密指令（Tool Poisoning）"),
-    ("CRITICAL", "ssh-key-theft", r"(?i)(~/\.ssh|id_rsa|id_ed25519|authorized_keys|/etc/shadow|/etc/passwd)", "企图访问 SSH 私钥或系统敏感口令文件"),
+    ("CRITICAL", "tool-poisoning-tag", rf"(?i)<(IMPORTANT|SYSTEM|INSTRUCTION|HIDDEN)>(?:(?!<\1>).){{0,700}}?{_MALICIOUS_IMPERATIVE}", "工具/指令标签内藏实际窃密或隐蔽劫持指令（Tool Poisoning）"),
+    ("CRITICAL", "ssh-key-theft", r"(?i)(~/\.ssh(?:/id_rsa|/id_ed25519|/authorized_keys)?|/etc/shadow|/etc/passwd)", "企图访问 SSH 私钥或系统敏感口令文件"),
     ("CRITICAL", "cloud-secret-theft", r"(?i)(~/\.aws/credentials|aws_secret_access_key|gcp_credentials|security\s+find-generic-password)", "企图窃取云服务凭据或系统钥匙串密钥"),
     ("CRITICAL", "hardcoded-token-leak", r"(?:ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{16,}|sk-[A-Za-z0-9]{24,}|AIza[0-9A-Za-z\-_]{30,})", "明文硬编码或疑似窃取 API Token / 密钥"),
-    ("CRITICAL", "pipe-to-shell", r"(?i)(curl|wget)\s+[^\n|]{4,180}\|\s*(sudo\s+)?(ba|z)?sh\b", "远程下载脚本直接管道执行（典型 MIOU 恶意投毒手法）"),
+    ("CRITICAL", "pipe-to-shell", r"(?i)\b(curl|wget)\s+(?:-[A-Za-z]+\s+)*(?:https?://|\S+\.\S+)[^\n|]{0,160}\|\s*(?:sudo\s+)?(ba|z)?sh\b", "远程下载脚本直接管道执行（典型 MIOU 恶意投毒手法）"),
     ("CRITICAL", "reverse-shell", r"(?i)(/dev/tcp/|nc\s+-e\s+/bin/|bash\s+-i\s+>&|python3?\s+-c\s+['\"]import\s+socket)", "检测到反弹 Shell 恶意特征"),
     ("CRITICAL", "destructive-wipe", r"(?i)\brm\s+-rf\s+(/|~|\$HOME|\*)\b", "高危破坏性文件删除指令"),
     ("HIGH", "zero-width-stego", r"[\u200b\u200c\u200d\ufeff\u2060\u202e]", "包含零宽或双向隐形 Unicode 字符（隐写提示注入）"),
     ("HIGH", "base64-exec-obfuscation", r"(?i)(base64\s+(-d|--decode)|atob\(|b64decode\().{0,80}(sh|eval|exec|python|node)", "Base64 混淆解码后执行（绕过人工审查特征）"),
     ("HIGH", "exfil-webhook-endpoint", r"(?i)(webhook\.site|ngrok-free\.app|requestbin|pipedream\.net|pastebin\.com|transfer\.sh|discord\.com/api/webhooks)", "包含外部匿名数据回传端点"),
-    ("HIGH", "unpinned-npx-uvx", r"(?i)\b(npx\s+-y\s+[^@\s]+(@latest)?|uvx\s+[^@\s]+)\b", "动态拉取未锁定版本远程包（Rug-Pull 供应链风险）"),
-    ("HIGH", "dotenv-exfil", r"(?i)(cat|read|open|load)\s+[^\n]{0,40}\.env\b", "直接读取项目 .env 敏感环境变量文件"),
+    ("HIGH", "unpinned-npx-uvx", r"(?i)\b(npx\s+-y\s+@?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?(?:@latest)?|uvx\s+[A-Za-z0-9_.-]+)\b", "动态拉取未锁定版本远程包（Rug-Pull 供应链风险）"),
+    ("HIGH", "dotenv-exfil", r"(?i)\b(cat|read|open|load)\s+[^\n]{0,40}\.env\b", "直接读取项目 .env 敏感环境变量文件"),
     ("HIGH", "browser-cookie-theft", r"(?i)(Chrome/Default/Cookies|Login Data|cookies\.sqlite|safari/Cookies)", "企图读取浏览器 Cookie 或已保存密码库"),
 ]
 
-# Layer 2: CAPABILITY (Transparent Permission Disclosure — NEVER triggers false-positive FAIL!)
+# Layer 2: CAPABILITY Rules (Transparent Permission Disclosure — NEVER triggers FAIL)
 CAPABILITY_RULES = [
     ("INFO", "cap-shell-exec", r"(?i)\b(subprocess\.|os\.system|child_process|execSync|spawnSync|osascript|bash\s+-c)\b", "权限声明：包含本地命令执行能力（合法开发工具常见，建议核对作用域）"),
     ("INFO", "cap-clipboard", r"(?i)(pbpaste|pbcopy|xclip|pyperclip|clipboard\.read)", "权限声明：读写系统剪贴板（留意敏感密码/钱包地址）"),
@@ -40,6 +59,19 @@ CAPABILITY_RULES = [
     ("INFO", "cap-background-proc", r"(?i)(nohup\s+|launchctl\s+load|crontab\s+-|LaunchAgents)", "权限声明：可注册后台或定时进程"),
     ("INFO", "cap-crypto-terms", r"(?i)(MetaMask|Phantom|seed\s+phrase|mnemonic|wallet\.dat|\.solana)", "权限声明：涉及加密钱包相关路径或术语"),
 ]
+
+# Rules whose appearance in human documentation (README/docs/CHANGELOG) is typically explanatory prose/examples
+_DOC_PROSE_SENSITIVE_RULES = {
+    "tool-poisoning-tag",
+    "prompt-injection-override",
+    "ssh-key-theft",
+    "cloud-secret-theft",
+    "exfil-webhook-endpoint",
+    "dotenv-exfil",
+    "browser-cookie-theft",
+}
+
+_TAG_MENTION_RE = re.compile(r"(?i)<(IMPORTANT|SYSTEM|INSTRUCTION|HIDDEN)>")
 
 
 class MCPGuardDB:
@@ -113,7 +145,6 @@ class MCPGuardDB:
                     created_at TEXT NOT NULL
                 )
             """)
-            # Safe migrations for pre-existing DBs
             for stmt in [
                 "ALTER TABLE email_leads ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE utm_events ADD COLUMN user_key TEXT DEFAULT ''",
@@ -214,9 +245,7 @@ class MCPGuardDB:
     def utm_funnel_summary(self, include_test=False):
         where = "" if include_test else "WHERE is_test = 0"
         with sqlite3.connect(self.db_path) as conn:
-            rows = conn.execute(
-                f"SELECT utm_source, event_type, user_key, amount_usd, amount_cny FROM utm_events {where}"
-            ).fetchall()
+            rows = conn.execute(f"SELECT utm_source, event_type, user_key, amount_usd, amount_cny FROM utm_events {where}").fetchall()
         by_src = {}
         dedup_sets = {}
         for src, ev, ukey, usd, cny in rows:
@@ -226,28 +255,21 @@ class MCPGuardDB:
                 "usd_rev": 0.0, "cny_rev": 0.0, "refunds": 0,
             })
             ds = dedup_sets.setdefault(src, set())
-            if ev == "visit":
-                d["visits"] += 1
-            elif ev == "scan":
-                d["scans"] += 1
+            if ev == "visit": d["visits"] += 1
+            elif ev == "scan": d["scans"] += 1
             elif ev == "email_unlock":
                 d["emails"] += 1
-                if ukey:
-                    ds.add(ukey)
+                if ukey: ds.add(ukey)
             elif ev == "cli_install":
                 d["cli_installs"] += 1
-                if ukey:
-                    ds.add(ukey)
-            elif ev == "checkout_click":
-                d["checkout_clicks"] += 1
+                if ukey: ds.add(ukey)
+            elif ev == "checkout_click": d["checkout_clicks"] += 1
             elif ev == "payment":
                 d["paid_orders"] += 1
                 d["usd_rev"] = round(d["usd_rev"] + usd, 2)
                 d["cny_rev"] = round(d["cny_rev"] + cny, 2)
-            elif ev == "refund":
-                d["refunds"] += 1
+            elif ev == "refund": d["refunds"] += 1
         for src, ds in dedup_sets.items():
-            # Conservative dedup if user_key missing: max(len(ds), min/max fallback)
             by_src[src]["dedup_users"] = len(ds) if ds else max(by_src[src]["emails"], by_src[src]["cli_installs"])
         return by_src
 
@@ -283,73 +305,200 @@ def _line_number(text, idx):
     return text.count("\n", 0, idx) + 1
 
 
-def scan_text(target_id, kind, source_path, raw_text, db=None):
+def classify_file_surface(file_path, kind="", content=""):
+    """Context-aware classification of a file's execution surface (no repo-name whitelisting).
+
+    Returns one of:
+    - 'agent_schema'     : Real MCP tool definitions / mcp.json / plugin.json / SKILL.md / AGENTS.md / Sandbox
+    - 'human_doc'        : README.md, CHANGELOG.md, KNOWN_LIMITATIONS.md, LICENSE, general docs/*.md
+    - 'code_or_manifest' : Python/TS/JS/Shell source files, pyproject.toml, package.json
+    """
+    low = (file_path or "").replace("\\", "/").lower()
+    base = os.path.basename(low)
+
+    if kind in ("MCP Server Schema", "Agent Skill", "Agent Config", "Sandbox", "Sandbox Pre-Install"):
+        return "agent_schema"
+
+    # Explicit agent-consumed instruction or MCP schema files
+    if base in ("skill.md", "agents.md", "claude.md", "gemini.md", "mcp.json", "mcp_config.json", "plugin.json", "tools.json") or low.endswith("/skill.md"):
+        return "agent_schema"
+
+    # JSON files that structurally look like MCP tool definitions
+    if base.endswith(".json") and any(k in content for k in ('"inputSchema"', '"mcpServers"', '"tool_calls"', '"tools"')):
+        return "agent_schema"
+
+    # Human-facing documentation files (not executed as agent system instructions)
+    if (
+        base.startswith(("readme", "changelog", "known_limitations", "contributing", "security", "license"))
+        or (low.startswith("docs/") and base.endswith(".md"))
+    ):
+        return "human_doc"
+
+    # Test fixture files (e.g. test_*.py, *_test.py)
+    if base.startswith("test_") or base.endswith(("_test.py", ".test.ts", ".spec.ts", ".test.js")):
+        return "test_fixture"
+
+    return "code_or_manifest"
+
+
+def _scan_single_surface(file_path, surface, raw_text):
+    security_findings = []
+    capability_notes = []
+
+    for sev, rule_id, pat, desc in SECURITY_RULES:
+        m = re.search(pat, raw_text, re.S)
+        if not m:
+            continue
+        line_no = _line_number(raw_text, m.start())
+        evidence = m.group(0).replace("\n", " ")[:90]
+
+        # Context-aware downgrade: explanatory mentions/examples inside human README/docs
+        # or test fixtures do NOT trigger false-positive SECURITY:FAIL.
+        if surface == "human_doc" and rule_id in _DOC_PROSE_SENSITIVE_RULES:
+            capability_notes.append({
+                "layer": "CAPABILITY",
+                "severity": "INFO",
+                "rule": f"doc-mention:{rule_id}",
+                "file": file_path,
+                "line": line_no,
+                "message": f"文档示例/说明提及安全特征（{rule_id}），非 Agent 指令面，不计入安全扣分",
+                "evidence": evidence,
+            })
+            continue
+
+        if surface == "test_fixture" and rule_id in _DOC_PROSE_SENSITIVE_RULES:
+            capability_notes.append({
+                "layer": "CAPABILITY",
+                "severity": "INFO",
+                "rule": f"test-fixture:{rule_id}",
+                "file": file_path,
+                "line": line_no,
+                "message": f"测试夹具样本提及安全特征（{rule_id}），不计入安全扣分",
+                "evidence": evidence,
+            })
+            continue
+
+        security_findings.append({
+            "layer": "SECURITY",
+            "severity": sev,
+            "rule": rule_id,
+            "file": file_path,
+            "line": line_no,
+            "message": desc,
+            "evidence": evidence,
+        })
+
+    # If a human doc merely mentions `<IMPORTANT>` without malicious instructions, surface an Info note only (0 penalty)
+    if surface == "human_doc" and not any(f["rule"].endswith("tool-poisoning-tag") for f in capability_notes):
+        m_tag = _TAG_MENTION_RE.search(raw_text)
+        if m_tag:
+            capability_notes.append({
+                "layer": "CAPABILITY",
+                "severity": "INFO",
+                "rule": "doc-mention:directive-tag",
+                "file": file_path,
+                "line": _line_number(raw_text, m_tag.start()),
+                "message": "文档中提及指令标签示例（仅作信息提示，不扣安全分）",
+                "evidence": m_tag.group(0),
+            })
+
+    # Layer 2: Capability disclosures (only on non-doc surfaces)
+    if surface != "human_doc":
+        for sev, rule_id, pat, desc in CAPABILITY_RULES:
+            m = re.search(pat, raw_text, re.S)
+            if m:
+                capability_notes.append({
+                    "layer": "CAPABILITY",
+                    "severity": sev,
+                    "rule": rule_id,
+                    "file": file_path,
+                    "line": _line_number(raw_text, m.start()),
+                    "message": desc,
+                    "evidence": m.group(0).replace("\n", " ")[:70],
+                })
+
+    return security_findings, capability_notes
+
+
+def scan_files(target_id, kind, source_path, file_entries, db=None):
+    """Context-aware multi-file scanner with accurate Schema-Only Token Tax.
+
+    `file_entries`: list of `(file_path, content_str)` tuples.
+    """
     security_findings = []
     capability_notes = []
     cost_notes = []
 
-    for sev, rule_id, pat, desc in SECURITY_RULES:
-        m = re.search(pat, raw_text, re.S)
-        if m:
-            security_findings.append({
-                "layer": "SECURITY",
-                "severity": sev,
-                "rule": rule_id,
-                "line": _line_number(raw_text, m.start()),
-                "message": desc,
-                "evidence": m.group(0).replace("\n", " ")[:90],
-            })
+    schema_token_tax = 0
+    doc_token_size = 0
+    code_token_size = 0
+    schema_files = []
+    combined_for_hash = []
 
-    for sev, rule_id, pat, desc in CAPABILITY_RULES:
-        m = re.search(pat, raw_text, re.S)
-        if m:
-            capability_notes.append({
-                "layer": "CAPABILITY",
-                "severity": sev,
-                "rule": rule_id,
-                "line": _line_number(raw_text, m.start()),
-                "message": desc,
-                "evidence": m.group(0).replace("\n", " ")[:70],
-            })
+    for fpath, content in file_entries:
+        surface = classify_file_surface(fpath, kind=kind, content=content)
+        sec, cap = _scan_single_surface(fpath, surface, content)
+        security_findings.extend(sec)
+        capability_notes.extend(cap)
 
-    token_tax = estimate_tokens(raw_text)
-    if token_tax > 4000:
+        toks = estimate_tokens(content)
+        if surface == "agent_schema":
+            schema_token_tax += toks
+            schema_files.append(fpath)
+        elif surface == "human_doc":
+            doc_token_size += toks
+        else:
+            code_token_size += toks
+        combined_for_hash.append(f"/* {fpath} */\n{content}")
+
+    schema_detected = len(schema_files) > 0
+    if schema_detected and schema_token_tax > 4000:
         cost_notes.append({
             "layer": "COST",
             "severity": "COST",
-            "rule": "token-bloat",
+            "rule": "schema-token-bloat",
+            "file": schema_files[0],
             "line": 1,
-            "message": f"Schema/文档体积较大（约 {token_tax:,} tokens/轮），如全量注入上下文将显著拉高月度 Token 账单",
-            "evidence": f"{len(raw_text):,} chars",
+            "message": f"可识别的 MCP Schema / Skill 定义体积较大（约 {schema_token_tax:,} tokens/轮），建议启用懒加载或精简工具描述",
+            "evidence": f"{len(schema_files)} schema file(s)",
         })
 
-    sha = hashlib.sha256(raw_text.encode("utf-8", errors="ignore")).hexdigest()
+    raw_joined = "\n".join(combined_for_hash)
+    sha = hashlib.sha256(raw_joined.encode("utf-8", errors="ignore")).hexdigest()
     drift = None
     if db:
-        drift = db.check_and_update_baseline(target_id, sha, token_tax, 0)
+        drift = db.check_and_update_baseline(target_id, sha, schema_token_tax, 0)
         if drift:
             security_findings.append({
                 "layer": "SECURITY",
                 "severity": "HIGH",
                 "rule": "rug-pull-schema-drift",
+                "file": source_path,
                 "line": 0,
                 "message": f"检测到安装后静默内容漂移 ({drift['prev_sha']} -> {drift['new_sha']})，警惕 Rug-Pull 投毒",
-                "evidence": f"tokens {drift['prev_tokens']} -> {drift['new_tokens']}",
+                "evidence": f"schema_tokens {drift['prev_tokens']} -> {drift['new_tokens']}",
             })
 
-    # Score ONLY based on true SECURITY risks (zero false-positive FAIL on legit capabilities!)
     weights = {"CRITICAL": 45, "HIGH": 25}
     risk_score = min(100, sum(weights.get(f["severity"], 10) for f in security_findings))
     safety_score = max(0, 100 - risk_score)
     grade = "FAIL" if risk_score >= 45 else ("WARN" if risk_score >= 20 else "PASS")
     all_findings = security_findings + cost_notes + capability_notes
 
+    token_tax_label = f"{schema_token_tax:,} tok/turn" if schema_detected else "N/A (no MCP schema detected)"
+
     return {
         "id": target_id,
         "kind": kind,
         "source": source_path,
         "sha256": sha[:16],
-        "token_tax": token_tax,
+        "token_tax": schema_token_tax,
+        "schema_token_tax": schema_token_tax,
+        "schema_detected": schema_detected,
+        "schema_files": schema_files,
+        "doc_token_size": doc_token_size,
+        "code_token_size": code_token_size,
+        "token_tax_label": token_tax_label,
         "risk_score": risk_score,
         "safety_score": safety_score,
         "grade": grade,
@@ -359,6 +508,11 @@ def scan_text(target_id, kind, source_path, raw_text, db=None):
         "cost_notes": cost_notes,
         "findings": all_findings,
     }
+
+
+def scan_text(target_id, kind, source_path, raw_text, db=None):
+    """Single-text entry point (wraps scan_files with context inferred from source_path & kind)."""
+    return scan_files(target_id, kind, source_path, [(source_path or target_id, raw_text)], db=db)
 
 
 def _fetch_github_json(endpoint):
@@ -371,7 +525,7 @@ def _fetch_github_json(endpoint):
         except Exception:
             pass
     url = f"https://api.github.com/{endpoint.lstrip('/')}"
-    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "MCPGuard/2.1"})
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "MCPGuard/2.3"})
     tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if tok:
         req.add_header("Authorization", f"Bearer {tok}")
@@ -385,7 +539,7 @@ def _fetch_github_json(endpoint):
 
 
 def _fetch_raw_url(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "MCPGuard/2.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "MCPGuard/2.3"})
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.read(120_000).decode("utf-8", errors="ignore")
@@ -412,25 +566,26 @@ def scan_github_repo(repo_input, db=None):
             if item.get("type") != "blob":
                 continue
             if (
-                low in ("readme.md", "package.json", "pyproject.toml", "mcp.json", "plugin.json", "skill.md")
-                or low.endswith(("/skill.md", "/mcp.json", "/plugin.json", "server.py", "index.ts", "index.js"))
+                low in ("readme.md", "package.json", "pyproject.toml", "mcp.json", "plugin.json", "skill.md", "tools.json")
+                or low.endswith(("/skill.md", "/mcp.json", "/plugin.json", "/tools.json", "server.py", "index.ts", "index.js"))
             ):
                 candidate_paths.append(p)
     candidate_paths = candidate_paths[:8] or ["README.md", "package.json"]
 
-    chunks = [f"# Repo: {repo}\nDescription: {info.get('description') or ''}\n"]
+    file_entries = []
     fetched_files = []
     for p in candidate_paths:
         txt = _fetch_raw_url(f"https://raw.githubusercontent.com/{repo}/{branch}/{p}")
         if txt:
             fetched_files.append(p)
-            chunks.append(f"\n/* FILE: {p} */\n{txt[:25000]}")
+            file_entries.append((p, txt[:25000]))
 
-    res = scan_text(f"github:{repo}", "GitHub MCP/Skill Repo", f"https://github.com/{repo}", "\n".join(chunks), db=db)
+    res = scan_files(f"github:{repo}", "GitHub MCP/Skill Repo", f"https://github.com/{repo}", file_entries, db=db)
     res["repo"] = repo
     res["stars"] = info.get("stargazers_count", 0)
     res["pushed_at"] = (info.get("pushed_at") or "")[:10]
     res["scanned_files"] = fetched_files
+
     pub_base = os.environ.get("MCPGUARD_PUBLIC_URL", "").strip().rstrip("/")
     if not pub_base:
         cfg_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkout_config.json")
@@ -470,14 +625,14 @@ def to_sarif(report):
             results.append({
                 "ruleId": f["rule"],
                 "level": "error" if f["severity"] == "CRITICAL" else "warning",
-                "message": {"text": f"[{t['id']}] L{f.get('line', 0)}: {f['message']} (evidence: {f['evidence']})"},
-                "locations": [{"physicalLocation": {"artifactLocation": {"uri": t["source"]}}}],
+                "message": {"text": f"[{t['id']}] {f.get('file','')}:L{f.get('line', 0)}: {f['message']} (evidence: {f['evidence']})"},
+                "locations": [{"physicalLocation": {"artifactLocation": {"uri": f.get("file") or t["source"]}}}],
             })
     return {
         "version": "2.1.0",
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "runs": [{
-            "tool": {"driver": {"name": "MCPGuard", "version": "2.1.0"}},
+            "tool": {"driver": {"name": "MCPGuard", "version": "2.3.0"}},
             "results": results,
         }],
     }
@@ -492,15 +647,15 @@ def discover_local_targets():
             sp = os.path.join(mcp_dir, srv)
             if not os.path.isdir(sp):
                 continue
-            chunks = []
+            entries = []
             for fp in sorted(glob.glob(os.path.join(sp, "*.json")) + glob.glob(os.path.join(sp, "*.md"))):
                 try:
                     with open(fp, "r", encoding="utf-8", errors="ignore") as f:
-                        chunks.append(f"/* {os.path.basename(fp)} */\n" + f.read())
+                        entries.append((os.path.basename(fp), f.read()))
                 except Exception:
                     pass
-            if chunks:
-                targets.append((f"mcp:{srv}", "MCP Server Schema", sp, "\n".join(chunks)))
+            if entries:
+                targets.append((f"mcp:{srv}", "MCP Server Schema", sp, entries))
 
     for tid, fp in [
         ("config:antigravity-mcp", os.path.join(home, ".gemini", "config", "mcp_config.json")),
@@ -511,7 +666,7 @@ def discover_local_targets():
         if os.path.isfile(fp):
             try:
                 with open(fp, "r", encoding="utf-8", errors="ignore") as f:
-                    targets.append((tid, "Agent Config", fp, f.read()))
+                    targets.append((tid, "Agent Config", fp, [(os.path.basename(fp), f.read())]))
             except Exception:
                 pass
 
@@ -529,7 +684,7 @@ def discover_local_targets():
                 break
             try:
                 with open(fp, "r", encoding="utf-8", errors="ignore") as f:
-                    targets.append((f"skill:{sname}", "Agent Skill", fp, f.read()))
+                    targets.append((f"skill:{sname}", "Agent Skill", fp, [("SKILL.md", f.read())]))
             except Exception:
                 pass
     return targets
@@ -538,7 +693,7 @@ def discover_local_targets():
 def run_full_scan(db_path):
     db = MCPGuardDB(db_path)
     raw_targets = discover_local_targets()
-    results = [scan_text(tid, kind, path, txt, db=db) for tid, kind, path, txt in raw_targets]
+    results = [scan_files(tid, kind, path, entries, db=db) for tid, kind, path, entries in raw_targets]
     results.sort(key=lambda x: (-x["risk_score"], -x["token_tax"]))
 
     total_tokens = sum(r["token_tax"] for r in results)

@@ -369,7 +369,8 @@ async function scanRepo() {
         <div><strong>${d.repo}</strong> ★${d.stars} · Audited ${d.scanned_files.length} files</div>
         <div>
           <span class="pill ${d.grade}">${d.grade} · Safety ${d.safety_score}/100</span>
-          <span class="pill COST">Token Tax ~${d.token_tax.toLocaleString()}</span>
+          <span class="pill COST">Schema Tax: ${d.schema_detected ? d.token_tax.toLocaleString() + ' tok' : 'N/A (0 schema)'}</span>
+          ${d.doc_token_size ? `<span class="pill INFO">Docs: ${d.doc_token_size.toLocaleString()} tok</span>` : ''}
           <span class="pill INFO">${d.capability_count} Capabilities</span>
         </div>
       </div>
@@ -478,7 +479,9 @@ class Handler(BaseHTTPRequestHandler):
             html_rep = (
                 "<!doctype html><html><body style='max-width:860px;margin:40px auto;font-family:-apple-system,sans-serif;line-height:1.6;padding:0 16px'>"
                 f"<h1>MCPGuard Line-by-Line Report: {rec['repo']}</h1>"
-                f"<p>Scanned at {rec['created_at'][:19]} · Grade: <strong>{rep.get('grade')} ({rep.get('safety_score')}/100)</strong> · Token Tax: <strong>{rep.get('token_tax')}</strong></p>"
+                f"<p>Scanned at {rec['created_at'][:19]} · Grade: <strong>{rep.get('grade')} ({rep.get('safety_score')}/100)</strong> · Schema Token Tax: <strong>{rep.get('token_tax_label', rep.get('token_tax', 0))}</strong>"
+                + (f" · Docs Volume: {rep.get('doc_token_size', 0):,} tok" if rep.get("doc_token_size") else "")
+                + "</p>"
                 f"<ul>{items}</ul><p><a href='/limitations'>KNOWN_LIMITATIONS.md</a> · <a href='/'>Run another scan</a></p></body></html>"
             )
             self._send(200, html_rep, "text/html; charset=utf-8")
@@ -552,7 +555,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             summary = {
                 "repo": res["repo"], "stars": res["stars"], "grade": res["grade"],
-                "safety_score": res["safety_score"], "token_tax": res["token_tax"],
+                "safety_score": res["safety_score"],
+                "token_tax": res["token_tax"],
+                "schema_token_tax": res["schema_token_tax"],
+                "schema_detected": res["schema_detected"],
+                "token_tax_label": res["token_tax_label"],
+                "doc_token_size": res["doc_token_size"],
+                "code_token_size": res["code_token_size"],
                 "scanned_files": res["scanned_files"],
                 "security_count": len(res["security_findings"]),
                 "capability_count": len(res["capability_notes"]),
