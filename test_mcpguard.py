@@ -674,6 +674,38 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(f"{base}/report/doesnotexist/card/xhs.svg", timeout=5)
                 self.assertEqual(ctx.exception.code, 404)
+
+                # Verify Task 1 (¥299 manual audit entry + /tools affiliate placeholder) & Task 3 (/token-check standalone page)
+                with urllib.request.urlopen(f"{base}/", timeout=5) as r:
+                    home = r.read().decode("utf-8")
+                    self.assertIn("人工审计 ¥299 快速档", home)
+                    self.assertIn('id="manualAuditBtn"', home)
+                    self.assertIn('href="/tools"', home)
+                    self.assertIn('href="/token-check"', home)
+                    # Existing prices strictly unchanged
+                    self.assertIn("$29 early bird, then $39 one-time", home)
+                    self.assertIn("¥99", home)
+                    self.assertIn("¥149", home)
+                    self.assertIn("$99/repository/month", home)
+
+                with urllib.request.urlopen(f"{base}/tools", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    tools_html = r.read().decode("utf-8")
+                    self.assertIn("Affiliate 利益披露", tools_html)
+                    self.assertIn("Railway", tools_html)
+                    self.assertIn("Brevo", tools_html)
+                    self.assertIn("Dodo Payments", tools_html)
+
+                with urllib.request.urlopen(f"{base}/token-check", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    tc_html = r.read().decode("utf-8")
+                    self.assertIn("MCP Token 账单体检", tc_html)
+                    self.assertIn("浏览器本地", tc_html)
+                    self.assertIn("零上传", tc_html)
+                    self.assertIn("月度浪费清单", tc_html)
+                    self.assertIn("Prompt Caching", tc_html)
+                    self.assertIn("https://chronosmind-production.up.railway.app/?utm_source=token_check", tc_html)
+                    self.assertIn("75 Token", tc_html)
             finally:
                 httpd.shutdown()
                 httpd.server_close()

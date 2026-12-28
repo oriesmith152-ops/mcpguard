@@ -13,6 +13,7 @@ from license import LicenseStore, issue_license_key
 from mailer import EmailSequenceManager
 from scanner import MCPGuardDB, render_svg_badge, run_full_scan, scan_github_repo, scan_text, to_sarif
 from share_card import extract_card_metrics, render_share_card, share_card_filename
+from token_check import render_tested_tools_html, render_token_check_html
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("MCPGUARD_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -65,9 +66,11 @@ def log_server_error(code, detail):
 def load_checkout_config():
     default = {
         "domain": "https://mcpguard-production-1e3e7264.up.railway.app",
+        "chronosmind_url": "https://chronosmind-production.up.railway.app",
         "pro_checkout_url": "[CHECKOUT_URL]",
         "team_checkout_url": "[CHECKOUT_URL]",
         "cn_checkout_url": "https://afdian.com/item/fadbabc8028711f28415525400c8052f",
+        "manual_audit_checkout_url": "[MANUAL_AUDIT_CHECKOUT_URL]",
         "support_email": "oriesmith152@gmail.com",
         "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
         "install_command": "npx github:oriesmith152-ops/mcpguard scan",
@@ -76,7 +79,9 @@ def load_checkout_config():
         "early_bird_deadline": "[EARLY_BIRD_DEADLINE]",
         "pro_price": "$29 early bird, then $39 one-time",
         "cn_pro_price": "72 小时早鸟价 ¥99（正式价 ¥149 买断）",
+        "manual_audit_price": "¥299 / 次（48 小时人工逐行复核）",
         "team_price": "$99/repository/month or $15/user/month",
+        "tested_tools": [],
     }
     if os.path.isfile(CONFIG_PATH):
         try:
@@ -148,6 +153,8 @@ INDEX_HTML = r"""<!doctype html>
     <div class="logo">🛡️ MCPGuard <span class="tag">v2.2</span> <span class="tag" id="tierBadge" style="background:rgba(139,92,246,.2);color:#c4b5fd">FREE</span></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">切换中文 / EN</button>
+      <a class="btn btn-ghost" href="/token-check">Token 账单体检</a>
+      <a class="btn btn-ghost" href="/tools">实测工具</a>
       <a class="btn btn-ghost" href="/limitations" target="_blank">KNOWN_LIMITATIONS.md</a>
       <a class="btn btn-ghost" id="ghLink" href="#" target="_blank">GitHub</a>
       <a class="btn btn-pro" href="#pricing" data-i18n="navPro">Get Pro ($29)</a>
@@ -251,6 +258,18 @@ INDEX_HTML = r"""<!doctype html>
         <a class="btn" id="teamBuyBtn" href="#" target="_blank" onclick="trackCheckout('team')">Request Team access →</a>
       </div>
     </div>
+    <div id="manualAuditCard" style="margin-top:14px;background:linear-gradient(135deg,rgba(14,165,233,.14),rgba(124,58,237,.14));border:1px solid #38bdf8;border-radius:14px;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px">
+      <div style="flex:1;min-width:260px">
+        <div style="font-size:15px;font-weight:800;color:#eef2ff">🔎 人工审计 ¥299 快速档 <span class="tag" style="margin-left:6px">48H FAST TRACK</span></div>
+        <div style="font-size:13px;color:#cbd5e1;margin-top:6px;line-height:1.6">
+          适合装了 5+ 个第三方 MCP Server / Skill、想在 48 小时内拿到<strong>人工逐行安全复核 + 权限收紧建议 + Schema Token 瘦身清单</strong>的开发者或小团队。仅审计你指定的公开仓库或脱敏配置（绝不要求上传本地私钥与生产代码；提供逐行证据而非“绝对安全”认证）。
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+        <div style="font-size:22px;font-weight:800;color:#38bdf8">¥299 <span style="font-size:12px;color:#94a3b8;font-weight:600">/ 次</span></div>
+        <a class="btn btn-pro" id="manualAuditBtn" href="mailto:oriesmith152@gmail.com?subject=MCPGuard%20%E4%BA%BA%E5%B7%A5%E5%AE%A1%E8%AE%A1%20%C2%A5299%20%E5%BF%AB%E9%80%9F%E6%A1%A3" target="_blank" onclick="trackCheckout('manual_audit_299')">预约人工审计 ¥299 快速档 →</a>
+      </div>
+    </div>
     <div style="margin-top:14px;background:#080e1f;border:1px solid #1e2d55;border-radius:10px;padding:12px 14px;font-size:12.5px;color:#cbd5e1;line-height:1.6">
       <strong>Digital Delivery &amp; Activation:</strong> MCPGuard Pro is a one-time digital license ($29 early bird, then $39 one-time). After checkout via Dodo Payments, your offline-verifiable Ed25519 license key (<code>MCPG-PRO-...</code>, containing zero personal data) is delivered immediately by email and on the order confirmation page. Activate offline with <code>mcpguard license --activate &lt;KEY&gt;</code>. Backed by our <a href="/refund" style="color:#93c5fd">7-Day Full Refund Policy</a> · Support: <a href="mailto:oriesmith152@gmail.com" style="color:#93c5fd">oriesmith152@gmail.com</a>.
     </div>
@@ -270,6 +289,8 @@ INDEX_HTML = r"""<!doctype html>
   <footer style="margin-top:24px;padding-top:16px;border-top:1px solid #1d2849;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--muted)">
     <div>🛡️ MCPGuard · Audit the tools your agent trusts.</div>
     <div style="display:flex;gap:16px;flex-wrap:wrap">
+      <a href="/token-check" style="color:#93c5fd">Token 账单体检</a>
+      <a href="/tools" style="color:#93c5fd">实测工具</a>
       <a href="/privacy" style="color:#93c5fd">Privacy Policy</a>
       <a href="/terms" style="color:#93c5fd">Terms of Service</a>
       <a href="/refund" style="color:#93c5fd">7-Day Refund Policy</a>
@@ -364,6 +385,9 @@ async function boot() {
   document.getElementById('proBuyBtn').href = cfg.pro_checkout_url;
   document.getElementById('cnProBuyBtn').href = cfg.cn_checkout_url;
   document.getElementById('teamBuyBtn').href = cfg.team_checkout_url;
+  if (cfg.manual_audit_checkout_url && /^https?:\/\//.test(cfg.manual_audit_checkout_url)) {
+    document.getElementById('manualAuditBtn').href = cfg.manual_audit_checkout_url;
+  }
   document.getElementById('ghLink').href = cfg.github_repo_url;
   if (cfg.install_command) document.getElementById('installCmdBox').textContent = cfg.install_command;
   if (cfg.uvx_install_command) document.getElementById('uvxCmdBox').textContent = cfg.uvx_install_command;
@@ -495,6 +519,14 @@ class Handler(BaseHTTPRequestHandler):
             is_test = qs.get("test", ["0"])[0] == "1"
             MCPGuardDB(DB_PATH).log_utm_event("visit", utm, qs.get("utm_campaign", [""])[0], is_test=is_test)
             self._send(200, INDEX_HTML, "text/html; charset=utf-8")
+        elif p in ("/token-check", "/token-audit"):
+            is_test = qs.get("test", ["0"])[0] == "1"
+            MCPGuardDB(DB_PATH).log_utm_event("token_check_visit", utm, "", is_test=is_test)
+            self._send(200, render_token_check_html(load_checkout_config()), "text/html; charset=utf-8")
+        elif p == "/tools":
+            is_test = qs.get("test", ["0"])[0] == "1"
+            MCPGuardDB(DB_PATH).log_utm_event("tools_visit", utm, "", is_test=is_test)
+            self._send(200, render_tested_tools_html(load_checkout_config()), "text/html; charset=utf-8")
         elif p == "/limitations":
             txt = open(LIMITATIONS_PATH, encoding="utf-8").read() if os.path.isfile(LIMITATIONS_PATH) else "N/A"
             self._send(200, f"<pre style='max-width:820px;margin:40px auto;font-family:monospace;white-space:pre-wrap;line-height:1.6'>{txt}</pre>", "text/html; charset=utf-8")
