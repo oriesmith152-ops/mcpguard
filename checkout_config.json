@@ -3,7 +3,7 @@
   "pro_checkout_url": "[CHECKOUT_URL]",
   "team_checkout_url": "[CHECKOUT_URL]",
   "cn_checkout_url": "[CHECKOUT_URL]",
-  "support_email": "[SUPPORT_EMAIL]",
+  "support_email": "oriesmith152@gmail.com",
   "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
   "install_command": "pipx install mcpguard-cli && mcpguard scan",
   "activation_command": "mcpguard license --activate",

@@ -12,6 +12,12 @@ import os
 import tempfile
 import unittest
 
+from dodo_webhook import (
+    DodoWebhookStore,
+    process_dodo_event,
+    sign_standard_webhook,
+    verify_standard_webhook,
+)
 from license import (
     LicenseStore,
     ed25519_public_key,
@@ -248,6 +254,74 @@ class TestMCPGuardScanner(unittest.TestCase):
             rep = run_full_scan(os.path.join(tmp, "s.db"))
             self.assertEqual(to_sarif(rep)["version"], "2.1.0")
             self.assertIn("PASS", render_svg_badge("MCPGuard", "PASS 100/100", "#16a34a"))
+
+
+class TestDodoPaymentsWebhook(unittest.TestCase):
+    SK1 = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+    PK1 = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    WH_SECRET = "whsec_" + base64.b64encode(b"dodo-test-webhook-signing-key-32b").decode()
+
+    def test_standard_webhook_signature_and_replay_rejection(self):
+        body = b'{"type":"payment.succeeded","data":{"payment_id":"pay_1"}}'
+        now = 1766900000
+        hdrs = sign_standard_webhook(body, "msg_001", now, self.WH_SECRET)
+        v = verify_standard_webhook(body, hdrs, secret=self.WH_SECRET, now_ts=now + 10)
+        self.assertEqual(v["webhook_id"], "msg_001")
+        with self.assertRaises(ValueError):
+            verify_standard_webhook(body + b" ", hdrs, secret=self.WH_SECRET, now_ts=now + 10)
+        with self.assertRaises(ValueError):
+            verify_standard_webhook(body, hdrs, secret=self.WH_SECRET, now_ts=now + 400)
+        with self.assertRaises(RuntimeError):
+            verify_standard_webhook(body, hdrs, secret="", now_ts=now)
+
+    def test_payment_succeeded_idempotent_fulfillment_and_refund(self):
+        old_pk = os.environ.get("MCPGUARD_LICENSE_PRIVATE_KEY")
+        old_pid = os.environ.get("DODO_PRO_PRODUCT_ID")
+        os.environ["MCPGUARD_LICENSE_PRIVATE_KEY"] = self.SK1
+        os.environ["DODO_PRO_PRODUCT_ID"] = "pdt_mcpguard_pro"
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                dbp = os.path.join(tmp, "dodo.db")
+                bad_ev = {"type": "payment.succeeded", "data": {"payment_id": "pay_bad", "status": "succeeded", "currency": "EUR", "total_amount": 2900, "product_cart": [{"product_id": "pdt_mcpguard_pro", "quantity": 1}], "customer": {"email": "a@dev.io"}}}
+                self.assertEqual(process_dodo_event(dbp, "wh_bad_cur", bad_ev)[0], 422)
+                under_ev = {"type": "payment.succeeded", "data": {"payment_id": "pay_low", "status": "succeeded", "currency": "USD", "total_amount": 100, "product_cart": [{"product_id": "pdt_mcpguard_pro", "quantity": 1}], "customer": {"email": "a@dev.io"}}}
+                self.assertEqual(process_dodo_event(dbp, "wh_low", under_ev)[0], 422)
+                wrong_prod = {"type": "payment.succeeded", "data": {"payment_id": "pay_wp", "status": "succeeded", "currency": "USD", "total_amount": 2900, "product_cart": [{"product_id": "pdt_other", "quantity": 1}], "customer": {"email": "a@dev.io"}}}
+                self.assertEqual(process_dodo_event(dbp, "wh_wp", wrong_prod)[0], 422)
+
+                ok_ev = {
+                    "type": "payment.succeeded",
+                    "data": {
+                        "payment_id": "pay_real_001", "status": "succeeded", "currency": "USD",
+                        "total_amount": 2900, "product_cart": [{"product_id": "pdt_mcpguard_pro", "quantity": 1}],
+                        "customer": {"email": "buyer@dev.io"}, "metadata": {"utm_source": "hn"}, "test_mode": True,
+                    },
+                }
+                c1, r1 = process_dodo_event(dbp, "wh_ok_1", ok_ev)
+                self.assertEqual(c1, 200)
+                self.assertTrue(r1["ok"])
+                order = DodoWebhookStore(dbp).get_order("pay_real_001")
+                self.assertIsNotNone(order)
+                self.assertTrue(order["license_key"].startswith("MCPG-PRO-"))
+                self.assertTrue(verify_license_key(order["license_key"], public_key_hex=self.PK1)["valid"])
+
+                c2, r2 = process_dodo_event(dbp, "wh_ok_1", ok_ev)
+                self.assertEqual(c2, 200)
+                self.assertTrue(r2["duplicate"])
+                c3, r3 = process_dodo_event(dbp, "wh_ok_2_retry", ok_ev)
+                self.assertEqual(c3, 200)
+                self.assertTrue(r3["duplicate"])
+
+                ref_ev = {"type": "refund.succeeded", "data": {"payment_id": "pay_real_001", "refund_id": "ref_999"}}
+                cr, rr = process_dodo_event(dbp, "wh_ref_1", ref_ev)
+                self.assertEqual(cr, 200)
+                self.assertTrue(rr["refunded"])
+                self.assertEqual(DodoWebhookStore(dbp).get_order("pay_real_001")["status"], "refunded")
+        finally:
+            if old_pk is not None: os.environ["MCPGUARD_LICENSE_PRIVATE_KEY"] = old_pk
+            else: os.environ.pop("MCPGUARD_LICENSE_PRIVATE_KEY", None)
+            if old_pid is not None: os.environ["DODO_PRO_PRODUCT_ID"] = old_pid
+            else: os.environ.pop("DODO_PRO_PRODUCT_ID", None)
 
 
 if __name__ == "__main__":

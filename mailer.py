@@ -122,6 +122,29 @@ class EmailSequenceManager:
         res = self.process_due(force_smtp_fail=False)
         return {"queued_ids": ids, "immediate_dispatch": res}
 
+    def enqueue_license_delivery(self, email, tier, license_key, support_email="oriesmith152@gmail.com", is_test=False):
+        """Queue and immediately dispatch Ed25519 Pro/Team license delivery email."""
+        now = datetime.now(timezone.utc).isoformat()
+        subj = f"Your MCPGuard {tier} License Key"
+        body = (
+            f"Thank you for purchasing MCPGuard {tier}.\n\n"
+            f"Your offline Ed25519 license key:\n{license_key}\n\n"
+            "How to activate offline:\n"
+            "1. Install the open-source CLI: pipx install mcpguard-cli\n"
+            f"2. Activate offline: mcpguard license --activate {license_key}\n\n"
+            "License verification runs 100% offline using MCPGuard's embedded public key and contains no personal data.\n"
+            f"7-day full refund policy & support: {support_email}\n\n— MCPGuard"
+        )
+        with sqlite3.connect(self.db_path) as c:
+            cur = c.execute(
+                """INSERT INTO email_queue (email, lang, step, subject, body, send_after, status, only_if_unpaid, is_test)
+                   VALUES (?, 'en', 'license_delivery', ?, ?, ?, 'queued', 0, ?)""",
+                (email.strip().lower(), subj, body, now, int(bool(is_test))),
+            )
+            qid = cur.lastrowid
+        res = self.process_due(force_smtp_fail=False)
+        return {"queued_id": qid, "dispatch": res}
+
     def mark_paid(self, email, tier="PRO", is_test=False):
         em = email.strip().lower()
         now = datetime.now(timezone.utc).isoformat()

@@ -7,6 +7,7 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from dodo_webhook import process_dodo_event, verify_standard_webhook
 from license import LicenseStore, issue_license_key
 from mailer import EmailSequenceManager
 from scanner import MCPGuardDB, render_svg_badge, run_full_scan, scan_github_repo, scan_text, to_sarif
@@ -61,11 +62,11 @@ def log_server_error(code, detail):
 
 def load_checkout_config():
     default = {
-        "domain": "[DOMAIN]",
+        "domain": "https://mcpguard-production-1e3e7264.up.railway.app",
         "pro_checkout_url": "[CHECKOUT_URL]",
         "team_checkout_url": "[CHECKOUT_URL]",
         "cn_checkout_url": "[CHECKOUT_URL]",
-        "support_email": "[SUPPORT_EMAIL]",
+        "support_email": "oriesmith152@gmail.com",
         "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
         "install_command": "pipx install mcpguard-cli && mcpguard scan",
         "activation_command": "mcpguard license --activate",
@@ -233,7 +234,10 @@ INDEX_HTML = r"""<!doctype html>
         <a class="btn" id="teamBuyBtn" href="#" target="_blank" onclick="trackCheckout('team')">Request Team access →</a>
       </div>
     </div>
-    <div style="margin-top:14px;font-size:12px;color:var(--muted)">Badge policy: Add a dated MCPGuard scan badge to your README. It links to the underlying report—it is not a "certified safe" claim.</div>
+    <div style="margin-top:14px;background:#080e1f;border:1px solid #1e2d55;border-radius:10px;padding:12px 14px;font-size:12.5px;color:#cbd5e1;line-height:1.6">
+      <strong>Digital Delivery &amp; Activation:</strong> MCPGuard Pro is a one-time digital license ($29 early bird, then $39 one-time). After checkout via Dodo Payments, your offline-verifiable Ed25519 license key (<code>MCPG-PRO-...</code>, containing zero personal data) is delivered immediately by email and on the order confirmation page. Activate offline with <code>mcpguard license --activate &lt;KEY&gt;</code>. Backed by our <a href="/refund" style="color:#93c5fd">7-Day Full Refund Policy</a> · Support: <a href="mailto:oriesmith152@gmail.com" style="color:#93c5fd">oriesmith152@gmail.com</a>.
+    </div>
+    <div style="margin-top:10px;font-size:12px;color:var(--muted)">Badge policy: Add a dated MCPGuard scan badge to your README. It links to the underlying report—it is not a "certified safe" claim.</div>
     <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <input type="text" id="licInput" placeholder="Paste your MCPG-PRO-... license key to activate" style="max-width:440px" />
       <button class="btn btn-pro" onclick="activateLic()">Activate License</button>
@@ -249,9 +253,11 @@ INDEX_HTML = r"""<!doctype html>
   <footer style="margin-top:24px;padding-top:16px;border-top:1px solid #1d2849;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--muted)">
     <div>🛡️ MCPGuard · Audit the tools your agent trusts.</div>
     <div style="display:flex;gap:16px;flex-wrap:wrap">
-      <a href="/limitations" style="color:#93c5fd">KNOWN_LIMITATIONS.md</a>
-      <a href="/refund" style="color:#93c5fd">7-Day Refund Policy / 7天退款入口</a>
-      <a id="supportLink" href="mailto:[SUPPORT_EMAIL]" style="color:#93c5fd">Support: <span id="supportEmailTxt">[SUPPORT_EMAIL]</span></a>
+      <a href="/privacy" style="color:#93c5fd">Privacy Policy</a>
+      <a href="/terms" style="color:#93c5fd">Terms of Service</a>
+      <a href="/refund" style="color:#93c5fd">7-Day Refund Policy</a>
+      <a href="/limitations" style="color:#93c5fd">Known Limitations</a>
+      <a id="supportLink" href="mailto:oriesmith152@gmail.com" style="color:#93c5fd">Support: <span id="supportEmailTxt">oriesmith152@gmail.com</span></a>
     </div>
   </footer>
 </div>
@@ -447,16 +453,65 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/limitations":
             txt = open(LIMITATIONS_PATH, encoding="utf-8").read() if os.path.isfile(LIMITATIONS_PATH) else "N/A"
             self._send(200, f"<pre style='max-width:820px;margin:40px auto;font-family:monospace;white-space:pre-wrap;line-height:1.6'>{txt}</pre>", "text/html; charset=utf-8")
+        elif p == "/privacy":
+            cfg = load_checkout_config()
+            se = cfg["support_email"]
+            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Privacy Policy — MCPGuard</title>
+<style>body{{max-width:820px;margin:40px auto;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.7;padding:0 18px;color:#0f172a}}h1,h2{{color:#0f172a}}code{{background:#f1f5f9;padding:2px 6px;border-radius:4px}}a{{color:#2563eb}}</style></head><body>
+<h1>Privacy Policy / 隐私政策</h1>
+<p><em>Last updated: 2026-12-28 · Product: MCPGuard (<a href="/">https://mcpguard-production-1e3e7264.up.railway.app</a>)</em></p>
+<h2>1. Local CLI Scanning (Zero Upload)</h2>
+<p>When you run the open-source MCPGuard CLI on your machine, all scanning, baseline hashing, and Ed25519 license verification execute 100% locally. MCPGuard never uploads your local source code, MCP configurations, environment variables, or API keys.</p>
+<h2>2. Online Public GitHub Repository Scanner</h2>
+<p>The online checker reads only the <strong>public GitHub repository</strong> URL you explicitly submit (public metadata plus up to 8 manifest/entry files). Do not submit private repositories, secrets, or credentials. Public scan summaries and dated report links are stored so your shareable report URL and README SVG badge remain accessible.</p>
+<h2>3. Email Addresses &amp; Order Data</h2>
+<p>If you enter your email to unlock a line-by-line report, we use it to deliver that report and occasional MCPGuard security updates (unsubscribe anytime). Payments and billing are processed by our Merchant of Record, <strong>Dodo Payments</strong>. We receive order confirmation metadata (payment ID, product, amount, currency, and delivery email) solely to issue and deliver your license key, provide support, and process refunds. We never sell or rent your email address.</p>
+<h2>4. Zero PII Inside License Keys</h2>
+<p>MCPGuard Pro license keys (<code>MCPG-PRO-...</code>) are signed with asymmetric Ed25519 keys and contain only tier, random license ID, issue date, and expiration—no email address or personal data.</p>
+<h2>5. Data Deletion &amp; Contact</h2>
+<p>To request deletion of your email or scan record, email <a href="mailto:{se}">{se}</a>.</p>
+<hr><p><strong>中文概要：</strong>本地 CLI 全程离线不上传代码与配置；在线体检仅读取你主动提交的公开 GitHub 仓库；邮箱仅用于发送完整报告、交付 License 与必要安全动态，绝不出售；Ed25519 License 内不含邮箱等个人隐私；删除数据或咨询请联系 <a href="mailto:{se}">{se}</a>。</p>
+<p><a href="/">← Back to MCPGuard</a> · <a href="/terms">Terms of Service</a> · <a href="/refund">Refund Policy</a> · <a href="/limitations">Known Limitations</a></p>
+</body></html>"""
+            self._send(200, body, "text/html; charset=utf-8")
+        elif p == "/terms":
+            cfg = load_checkout_config()
+            se = cfg["support_email"]
+            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Terms of Service — MCPGuard</title>
+<style>body{{max-width:820px;margin:40px auto;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.7;padding:0 18px;color:#0f172a}}h1,h2{{color:#0f172a}}code{{background:#f1f5f9;padding:2px 6px;border-radius:4px}}a{{color:#2563eb}}</style></head><body>
+<h1>Terms of Service / 服务条款</h1>
+<p><em>Last updated: 2026-12-28 · Support: <a href="mailto:{se}">{se}</a></em></p>
+<h2>1. What MCPGuard Provides</h2>
+<p>MCPGuard is a static analysis and configuration auditing tool for Model Context Protocol (MCP) servers and AI Skills. It separates Security findings, Capability disclosures, and Schema Token Tax.</p>
+<h2>2. Pricing, Billing &amp; Digital Delivery</h2>
+<ul>
+  <li><strong>Free ($0):</strong> Open-source local CLI, online public repository summary, dated README SVG badge, and email-unlocked full report.</li>
+  <li><strong>Pro ($29 early bird, then $39 one-time):</strong> Individual personal license for cross-agent batch scanning, local SQLite Rug-Pull baseline alerts, full report export, and an offline Ed25519 license key (<code>MCPG-PRO-...</code>) delivered electronically after payment via Dodo Payments.</li>
+  <li><strong>Team ($99/repository/month or $15/user/month):</strong> CI enforcement (GitHub Actions + SARIF 2.1.0), cloud rule updates, shared allowlists, and audit logs.</li>
+</ul>
+<p>Dodo Payments acts as Merchant of Record for international checkout, tax handling, and invoicing. Pro licenses are for your own development machines and may not be resold or shared publicly.</p>
+<h2>3. Important Security Disclaimer &amp; Known Limitations</h2>
+<p>MCPGuard is a static analysis aid—it <strong>cannot</strong> prove that any MCP server or skill is safe at runtime, observe dynamic remote payloads, or catch every obfuscation technique. Dated README badges link to a point-in-time scan report and are <strong>not</strong> a "certified safe" warranty. Please review <a href="/limitations">KNOWN_LIMITATIONS.md</a> before trusting third-party tools.</p>
+<h2>4. Refunds &amp; Contact</h2>
+<p>All Pro purchases are covered by our <a href="/refund">7-Day Full Refund Policy</a>. After a refund is completed, the associated license may be deactivated. Questions or legal notices: <a href="mailto:{se}">{se}</a>.</p>
+<hr><p><strong>中文概要：</strong>MCPGuard 为静态分析与配置审计工具，不提供“绝对安全”运行时担保（详见 <a href="/limitations">KNOWN_LIMITATIONS.md</a>）。海外收款与税务由 Dodo Payments 代理，Pro 为个人一次性买断数字授权（$29 早鸟 / $39 正式价），支付后自动交付离线 Ed25519 密钥；享 7 天全额退款，联系邮箱 <a href="mailto:{se}">{se}</a>。</p>
+<p><a href="/">← Back to MCPGuard</a> · <a href="/privacy">Privacy Policy</a> · <a href="/refund">Refund Policy</a> · <a href="/limitations">Known Limitations</a></p>
+</body></html>"""
+            self._send(200, body, "text/html; charset=utf-8")
         elif p == "/refund":
             cfg = load_checkout_config()
             se = cfg["support_email"]
-            body = (
-                "<!doctype html><html><body style='max-width:760px;margin:40px auto;font-family:-apple-system,sans-serif;line-height:1.7;padding:0 16px'>"
-                "<h1>7-Day Full Refund Policy / 7 天无理由全额退款入口</h1>"
-                f"<p><strong>English:</strong> If MCPGuard Pro does not fit your workflow, email <a href='mailto:{se}'>{se}</a> within 7 days of purchase for a full refund to the original payment method. No detailed explanation is required.</p>"
-                f"<p><strong>中文：</strong>购买后 7 天内，如果 MCPGuard Pro 不符合你的工作流，发送订单邮箱至 <a href='mailto:{se}'>{se}</a> 即可申请原路全额退款，无需详细说明理由。</p>"
-                "<p><a href='/'>← Back to MCPGuard</a></p></body></html>"
-            )
+            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>7-Day Refund Policy — MCPGuard</title>
+<style>body{{max-width:820px;margin:40px auto;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.7;padding:0 18px;color:#0f172a}}h1,h2{{color:#0f172a}}a{{color:#2563eb}}</style></head><body>
+<h1>7-Day Full Refund Policy / 7 天无理由全额退款政策</h1>
+<p><em>Last updated: 2026-12-28 · Support Email: <a href="mailto:{se}">{se}</a></em></p>
+<h2>English</h2>
+<p>If MCPGuard Pro does not fit your workflow, email <a href="mailto:{se}">{se}</a> within <strong>7 days of purchase</strong> (including your order email or payment ID) for a <strong>full refund</strong> to your original payment method. No detailed explanation is required.</p>
+<p>Once a refund is processed (via Dodo Payments for international orders or your original domestic payment channel), the corresponding license may be deactivated and Pro features should no longer be used. This policy does not limit any statutory refund rights under applicable law.</p>
+<h2>中文说明</h2>
+<p>购买后 <strong>7 天内</strong>，如果 MCPGuard Pro 不符合你的工作流，发送你的订单邮箱或订单号至 <a href="mailto:{se}">{se}</a> 即可申请<strong>原路全额退款</strong>，无需详细说明理由。退款完成后对应授权可能被停用，请停止使用 Pro 功能。本政策不影响适用法律法规赋予你的退款权利。</p>
+<p><a href="/">← Back to MCPGuard</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> · <a href="/limitations">Known Limitations</a></p>
+</body></html>"""
             self._send(200, body, "text/html; charset=utf-8")
         elif p.startswith("/report/"):
             tok = p[len("/report/"):].strip("/")
@@ -530,6 +585,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = urlparse(self.path).path
+        if p == "/api/webhook/dodo":
+            n = int(self.headers.get("Content-Length", "0"))
+            raw_body = self.rfile.read(n) if n else b""
+            try:
+                verified = verify_standard_webhook(raw_body, dict(self.headers.items()))
+            except RuntimeError as e:
+                eid = log_server_error("DODO_WEBHOOK_UNCONFIGURED", str(e))
+                self._send(503, json.dumps({"error": "Webhook signing key not configured", "error_id": eid}))
+                return
+            except ValueError as e:
+                eid = log_server_error("DODO_WEBHOOK_BAD_SIG", str(e))
+                self._send(401, json.dumps({"error": "Invalid webhook signature", "error_id": eid}))
+                return
+            try:
+                cfg = load_checkout_config()
+                code, resp = process_dodo_event(DB_PATH, verified["webhook_id"], verified["event"], support_email=cfg["support_email"])
+                self._send(code, json.dumps(resp, ensure_ascii=False))
+            except Exception as e:
+                eid = log_server_error("DODO_WEBHOOK_PROCESS_ERR", str(e))
+                self._send(500, json.dumps({"error": "Webhook processing error", "error_id": eid}))
+            return
         d = self._json_body()
         if p == "/api/scan":
             self._send(200, json.dumps(run_full_scan(DB_PATH), ensure_ascii=False))
