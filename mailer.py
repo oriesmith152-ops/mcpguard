@@ -55,7 +55,7 @@ TEMPLATES = {
             "报告包含逐行 Security 问题、Capability 权限披露、每个工具的 Schema Token 成本，以及建议优先修复的项目。"
             "请注意，Capability 只表示“这项权限存在”，不等于“这个工具是恶意的”；静态扫描也不能证明运行时绝对安全。\n\n"
             "如果你经常安装 MCP Server 或 Skill，Pro 可以提供跨 Agent 批量扫描，并通过本地 Rug-Pull 基线在已安装工具被静默修改时发出告警。"
-            "72 小时早鸟价为 ¥199，截止时间为 {early_bird_deadline}：{checkout_url}\n\n"
+            "72 小时早鸟价为 ¥99（正式价 ¥149），截止时间为 {early_bird_deadline}：{checkout_url}\n\n"
             "如果发现误报，直接回复公开仓库链接即可。真实误报案例比夸奖更能帮助我改进规则。\n\n— MCPGuard",
         ),
         "email_2": (
@@ -63,7 +63,7 @@ TEMPLATES = {
             "你好，\n\n一次扫描只能告诉你：这个 MCP Server 或 Skill 今天包含什么。它无法告诉你，同一个工具下周会不会被静默修改。\n\n"
             "这正是 MCPGuard Pro 要补的缺口：它在本地保存 SQLite 基线，当已安装内容偏离你审查过的版本时发出告警。"
             "同时，它支持跨 Agent 批量扫描和完整报告导出，授权验证也完全离线。\n\n"
-            "早鸟价 ¥199 还剩 24 小时，将于 {early_bird_deadline} 恢复为正式价：{checkout_url}\n\n"
+            "早鸟价 ¥99 还剩 24 小时，将于 {early_bird_deadline} 恢复为正式价 ¥149：{checkout_url}\n\n"
             "如果免费 CLI 已经满足你的工作流，继续用免费版就好。只有当重复检查和静默篡改开始成为问题时，Pro 才值得购买。\n\n— MCPGuard",
         ),
         "email_3": (

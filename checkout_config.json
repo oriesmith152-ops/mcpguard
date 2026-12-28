@@ -2,12 +2,13 @@
   "domain": "https://mcpguard-production-1e3e7264.up.railway.app",
   "pro_checkout_url": "[CHECKOUT_URL]",
   "team_checkout_url": "[CHECKOUT_URL]",
-  "cn_checkout_url": "[CHECKOUT_URL]",
+  "cn_checkout_url": "https://afdian.com/item/fadbabc8028711f28415525400c8052f",
   "support_email": "oriesmith152@gmail.com",
   "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
   "install_command": "pipx install mcpguard-cli && mcpguard scan",
   "activation_command": "mcpguard license --activate",
   "early_bird_deadline": "[EARLY_BIRD_DEADLINE]",
   "pro_price": "$29 early bird, then $39 one-time",
+  "cn_pro_price": "72 小时早鸟价 ¥99（正式价 ¥149 买断）",
   "team_price": "$99/repository/month or $15/user/month"
 }

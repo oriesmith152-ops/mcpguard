@@ -65,13 +65,14 @@ def load_checkout_config():
         "domain": "https://mcpguard-production-1e3e7264.up.railway.app",
         "pro_checkout_url": "[CHECKOUT_URL]",
         "team_checkout_url": "[CHECKOUT_URL]",
-        "cn_checkout_url": "[CHECKOUT_URL]",
+        "cn_checkout_url": "https://afdian.com/item/fadbabc8028711f28415525400c8052f",
         "support_email": "oriesmith152@gmail.com",
         "github_repo_url": "https://github.com/oriesmith152-ops/mcpguard",
         "install_command": "pipx install mcpguard-cli && mcpguard scan",
         "activation_command": "mcpguard license --activate",
         "early_bird_deadline": "[EARLY_BIRD_DEADLINE]",
         "pro_price": "$29 early bird, then $39 one-time",
+        "cn_pro_price": "72 小时早鸟价 ¥99（正式价 ¥149 买断）",
         "team_price": "$99/repository/month or $15/user/month",
     }
     if os.path.isfile(CONFIG_PATH):
@@ -214,13 +215,15 @@ INDEX_HTML = r"""<!doctype html>
       <div class="tier featured">
         <h3>Pro <span class="tag">72H EARLY BIRD</span></h3>
         <div class="price" id="proPrice">$29 early bird, then $39 one-time</div>
+        <div id="cnProPrice" style="font-size:13px;color:#cbd5e1;font-weight:700">国内 72 小时早鸟价 ¥99（正式价 ¥149 买断）</div>
         <ul>
           <li>Everything in Free + Cross-agent batch scanning</li>
           <li>Persistent SQLite <strong>Rug-Pull baseline alerts</strong></li>
           <li>Offline signed Ed25519 license key</li>
           <li>Full line-by-line JSON &amp; Markdown export</li>
         </ul>
-        <a class="btn btn-pro" id="proBuyBtn" href="#" target="_blank" onclick="trackCheckout('pro')">Get Pro for $29 (¥199) →</a>
+        <a class="btn btn-pro" id="proBuyBtn" href="#" target="_blank" onclick="trackCheckout('pro')">Get Pro for $29 →</a>
+        <a class="btn btn-ghost" id="cnProBuyBtn" href="https://afdian.com/item/fadbabc8028711f28415525400c8052f" target="_blank" onclick="trackCheckout('pro_cn')">国内爱发电 72 小时早鸟 ¥99（正式价 ¥149）→</a>
       </div>
       <div class="tier">
         <h3>Team</h3>
@@ -294,7 +297,7 @@ const COPY = {
     ]
   },
   zh: {
-    navPro:'早鸟 Pro ¥199', eyebrow:'为 Claude Code、Cursor、Codex 与 Antigravity 重度用户而做',
+    navPro:'早鸟 Pro ¥99', eyebrow:'为 Claude Code、Cursor、Codex 与 Antigravity 重度用户而做',
     h1:'在 Agent 执行之前，先知道你的 MCP Server 能做什么。',
     sub:'MCPGuard 审计第三方 MCP Server 与 AI Skill 中的工具投毒、间接提示注入、窃密模式、危险远程执行、安装后静默篡改，以及臃肿工具 Schema 带来的隐藏 Token 成本。',
     scanBtn:'开始体检', localBtn:'扫描本机配置',
@@ -338,8 +341,10 @@ async function boot() {
   render(await scanRes.json());
   const cfg = await cfgRes.json();
   document.getElementById('proPrice').textContent = cfg.pro_price;
+  if (cfg.cn_pro_price) document.getElementById('cnProPrice').textContent = '国内 ' + cfg.cn_pro_price;
   document.getElementById('teamPrice').textContent = cfg.team_price;
   document.getElementById('proBuyBtn').href = cfg.pro_checkout_url;
+  document.getElementById('cnProBuyBtn').href = cfg.cn_checkout_url;
   document.getElementById('teamBuyBtn').href = cfg.team_checkout_url;
   document.getElementById('ghLink').href = cfg.github_repo_url;
   document.getElementById('supportLink').href = 'mailto:' + cfg.support_email;
@@ -494,7 +499,7 @@ class Handler(BaseHTTPRequestHandler):
 <p>MCPGuard is a static analysis aid—it <strong>cannot</strong> prove that any MCP server or skill is safe at runtime, observe dynamic remote payloads, or catch every obfuscation technique. Dated README badges link to a point-in-time scan report and are <strong>not</strong> a "certified safe" warranty. Please review <a href="/limitations">KNOWN_LIMITATIONS.md</a> before trusting third-party tools.</p>
 <h2>4. Refunds &amp; Contact</h2>
 <p>All Pro purchases are covered by our <a href="/refund">7-Day Full Refund Policy</a>. After a refund is completed, the associated license may be deactivated. Questions or legal notices: <a href="mailto:{se}">{se}</a>.</p>
-<hr><p><strong>中文概要：</strong>MCPGuard 为静态分析与配置审计工具，不提供“绝对安全”运行时担保（详见 <a href="/limitations">KNOWN_LIMITATIONS.md</a>）。海外收款与税务由 Dodo Payments 代理，Pro 为个人一次性买断数字授权（$29 早鸟 / $39 正式价），支付后自动交付离线 Ed25519 密钥；享 7 天全额退款，联系邮箱 <a href="mailto:{se}">{se}</a>。</p>
+<hr><p><strong>中文概要：</strong>MCPGuard 为静态分析与配置审计工具，不提供“绝对安全”运行时担保（详见 <a href="/limitations">KNOWN_LIMITATIONS.md</a>）。海外收款与税务由 Dodo Payments 代理（$29 早鸟 / $39 正式价）；国内支持通过爱发电购买（72 小时早鸟价 ¥99 / 正式价 ¥149）。Pro 为个人一次性买断数字授权，交付离线 Ed25519 密钥；享 7 天全额退款，联系邮箱 <a href="mailto:{se}">{se}</a>。</p>
 <p><a href="/">← Back to MCPGuard</a> · <a href="/privacy">Privacy Policy</a> · <a href="/refund">Refund Policy</a> · <a href="/limitations">Known Limitations</a></p>
 </body></html>"""
             self._send(200, body, "text/html; charset=utf-8")
@@ -685,7 +690,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if d.get("simulate_email_fail"):
                     raise RuntimeError("Simulated SMTP delivery error")
-                mail_res = mailer.enqueue_sequence(email, repo or "your-repo", report_url, cfg["pro_checkout_url"], cfg["early_bird_deadline"], lang=lang, is_test=is_test)
+                checkout_url = cfg["cn_checkout_url"] if lang == "zh" else cfg["pro_checkout_url"]
+                mail_res = mailer.enqueue_sequence(email, repo or "your-repo", report_url, checkout_url, cfg["early_bird_deadline"], lang=lang, is_test=is_test)
             except Exception as e:
                 eid = log_server_error("EMAIL_DISPATCH_FAILED", f"email={email} err={e}")
                 mail_res = {"failed": 1, "error_id": eid}

@@ -424,7 +424,8 @@ class TestBrevoMailerAndLogging(unittest.TestCase):
                 EmailSequenceManager(dbp).enqueue_license_delivery("buyer@gmail.com", "PRO", self.FAKE_LICENSE, is_test=True)
             stdout_log = buf.getvalue()
             err_log_path = os.path.join(tmp, "errors.log")
-            file_log = open(err_log_path, encoding="utf-8").read()
+            with open(err_log_path, encoding="utf-8") as fh:
+                file_log = fh.read()
             q_err = EmailSequenceManager(dbp).list_queue_summary()[0]["error_msg"]
             for blob in (stdout_log, file_log, q_err):
                 self.assertNotIn(self.FAKE_BREVO_KEY, blob)
@@ -432,6 +433,25 @@ class TestBrevoMailerAndLogging(unittest.TestCase):
                 self.assertNotIn("xsmtpsib-supersecret", blob)
                 self.assertNotIn("Thank you for purchasing", blob)
                 self.assertNotIn("buyer@gmail.com", blob)
+
+    def test_domestic_afdian_checkout_and_cny_pricing(self):
+        import server
+        cfg = server.load_checkout_config()
+        expected_url = "https://afdian.com/item/fadbabc8028711f28415525400c8052f"
+        self.assertEqual(cfg["cn_checkout_url"], expected_url)
+        self.assertIn("¥99", cfg.get("cn_pro_price", ""))
+        self.assertIn("¥149", cfg.get("cn_pro_price", ""))
+        self.assertNotIn("¥199", json.dumps(cfg, ensure_ascii=False))
+        self.assertIn('id="cnProBuyBtn"', server.INDEX_HTML)
+        self.assertIn("cfg.cn_checkout_url", server.INDEX_HTML)
+        self.assertIn("¥99", server.INDEX_HTML)
+        self.assertIn("¥149", server.INDEX_HTML)
+        self.assertNotIn("¥199", server.INDEX_HTML)
+        from mailer import TEMPLATES
+        zh_blob = "\n".join(s + "\n" + b for s, b in TEMPLATES["zh"].values())
+        self.assertIn("¥99", zh_blob)
+        self.assertIn("¥149", zh_blob)
+        self.assertNotIn("¥199", zh_blob)
 
 
 if __name__ == "__main__":
