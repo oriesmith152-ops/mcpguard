@@ -12,10 +12,42 @@ from mailer import EmailSequenceManager
 from scanner import MCPGuardDB, render_svg_badge, run_full_scan, scan_github_repo, scan_text, to_sarif
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get("MCPGUARD_DB", os.path.join(BASE_DIR, "data", "mcpguard.db"))
+DATA_DIR = os.environ.get("MCPGUARD_DATA_DIR", os.path.join(BASE_DIR, "data"))
+DB_PATH = os.environ.get("MCPGUARD_DB", os.path.join(DATA_DIR, "mcpguard.db"))
 CONFIG_PATH = os.path.join(BASE_DIR, "checkout_config.json")
 LIMITATIONS_PATH = os.path.join(BASE_DIR, "KNOWN_LIMITATIONS.md")
-ERROR_LOG_PATH = os.path.join(BASE_DIR, "data", "errors.log")
+ERROR_LOG_PATH = os.path.join(DATA_DIR, "errors.log")
+BIND_HOST = os.environ.get("HOST", "0.0.0.0")
+
+
+def _extract_bearer(headers):
+    auth = (headers.get("Authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return (headers.get("X-Admin-Token") or "").strip()
+
+
+def _is_admin_authorized(headers):
+    expected = os.environ.get("MCPGUARD_ADMIN_TOKEN", "").strip()
+    if not expected:
+        # Fail closed on public bind (0.0.0.0); allow local loopback dev/tests only
+        return BIND_HOST in ("127.0.0.1", "localhost")
+    provided = _extract_bearer(headers)
+    if not provided:
+        return False
+    import hmac
+    return hmac.compare_digest(provided, expected)
+
+
+def _is_webhook_authorized(headers):
+    expected = os.environ.get("MCPGUARD_WEBHOOK_SECRET", "").strip()
+    if not expected:
+        return BIND_HOST in ("127.0.0.1", "localhost")
+    provided = (headers.get("X-Webhook-Secret") or headers.get("X-Signature") or "").strip()
+    if not provided:
+        return False
+    import hmac
+    return hmac.compare_digest(provided, expected)
 
 
 def log_server_error(code, detail):
@@ -451,15 +483,27 @@ class Handler(BaseHTTPRequestHandler):
             )
             self._send(200, html_rep, "text/html; charset=utf-8")
         elif p == "/api/health":
-            self._send(200, json.dumps({"ok": True, "service": "mcpguard", "version": "2.2.0"}))
+            try:
+                os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+                MCPGuardDB(DB_PATH).leads_count()
+                self._send(200, json.dumps({"ok": True, "service": "mcpguard", "version": "2.2.0", "data_dir": os.path.dirname(os.path.abspath(DB_PATH))}))
+            except Exception as e:
+                eid = log_server_error("HEALTH_DB_ERR", str(e))
+                self._send(503, json.dumps({"ok": False, "error_id": eid}))
         elif p == "/api/config":
             self._send(200, json.dumps(load_checkout_config(), ensure_ascii=False))
         elif p == "/api/license":
             self._send(200, json.dumps(LicenseStore(DB_PATH).current_status(), ensure_ascii=False))
         elif p == "/api/leads":
+            if not _is_admin_authorized(self.headers):
+                self._send(401, json.dumps({"error": "Unauthorized: set Authorization: Bearer <MCPGUARD_ADMIN_TOKEN>"}))
+                return
             inc = qs.get("include_test", ["0"])[0] == "1"
             self._send(200, json.dumps(MCPGuardDB(DB_PATH).list_leads(include_test=inc), ensure_ascii=False))
         elif p == "/api/utm-stats":
+            if not _is_admin_authorized(self.headers):
+                self._send(401, json.dumps({"error": "Unauthorized: set Authorization: Bearer <MCPGUARD_ADMIN_TOKEN>"}))
+                return
             inc = qs.get("include_test", ["0"])[0] == "1"
             self._send(200, json.dumps(MCPGuardDB(DB_PATH).utm_funnel_summary(include_test=inc), ensure_ascii=False))
         elif p == "/api/scan":
@@ -555,6 +599,10 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/api/license/activate":
             self._send(200, json.dumps(LicenseStore(DB_PATH).activate(d.get("key", ""), provider="web"), ensure_ascii=False))
         elif p == "/api/webhook/license":
+            if not _is_webhook_authorized(self.headers):
+                eid = log_server_error("WEBHOOK_UNAUTHORIZED", "invalid or missing webhook secret")
+                self._send(401, json.dumps({"error": "Unauthorized webhook request", "error_id": eid}))
+                return
             email = d.get("email") or d.get("data", {}).get("attributes", {}).get("user_email") or ""
             tier = (d.get("tier") or "PRO").upper()
             utm = d.get("utm_source", "direct")
@@ -581,15 +629,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global DB_PATH
+    global DB_PATH, DATA_DIR, ERROR_LOG_PATH, BIND_HOST
     ap = argparse.ArgumentParser(description="MCPGuard v2.2 Commercial Server")
     ap.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8787")))
-    ap.add_argument("--db", default=DB_PATH)
+    ap.add_argument("--db", default=None)
     args = ap.parse_args()
-    DB_PATH = args.db
+    BIND_HOST = args.host
+    if args.db:
+        DB_PATH = args.db
+        DATA_DIR = os.path.dirname(os.path.abspath(DB_PATH))
+        ERROR_LOG_PATH = os.path.join(DATA_DIR, "errors.log")
+    os.makedirs(DATA_DIR, exist_ok=True)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"MCPGuard v2.2 listening on http://{args.host}:{args.port} (db={DB_PATH})")
+    print(f"MCPGuard v2.2 listening on http://{args.host}:{args.port} (db={DB_PATH})", flush=True)
     srv.serve_forever()
 
 

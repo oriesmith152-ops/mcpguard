@@ -9,7 +9,8 @@ import secrets
 import sqlite3
 from datetime import datetime, timezone
 
-_DEV_SECRET_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", ".local_dev_secret")
+_DATA_DIR = os.environ.get("MCPGUARD_DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
+_DEV_SECRET_FILE = os.path.join(_DATA_DIR, ".local_dev_secret")
 
 
 def get_signing_secret() -> str:
