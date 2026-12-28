@@ -1,5 +1,5 @@
 {
-  "domain": "[DOMAIN]",
+  "domain": "https://mcpguard-production-1e3e7264.up.railway.app",
   "pro_checkout_url": "[CHECKOUT_URL]",
   "team_checkout_url": "[CHECKOUT_URL]",
   "cn_checkout_url": "[CHECKOUT_URL]",

@@ -2,6 +2,9 @@
 
 **Stop Malicious MCP Servers & Silent Token Bloat Before You Install.**
 
+- **Live Online Scanner**: https://mcpguard-production-1e3e7264.up.railway.app
+- **Known Limitations**: [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md)
+
 MCPGuard is a zero-dependency, local-first security firewall and token-tax auditor for **Model Context Protocol (MCP)** servers and **AI Agent Skills** (Antigravity, Claude Code, Cursor, Codex, Cline).
 
 ## Why MCPGuard?

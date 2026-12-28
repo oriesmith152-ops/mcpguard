@@ -431,7 +431,18 @@ def scan_github_repo(repo_input, db=None):
     res["stars"] = info.get("stargazers_count", 0)
     res["pushed_at"] = (info.get("pushed_at") or "")[:10]
     res["scanned_files"] = fetched_files
-    res["badge_markdown"] = f"[![MCPGuard {res['grade']} ({res['safety_score']}/100)](http://127.0.0.1:8787/badge/{repo}.svg)](https://github.com/{repo})"
+    pub_base = os.environ.get("MCPGUARD_PUBLIC_URL", "").strip().rstrip("/")
+    if not pub_base:
+        cfg_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkout_config.json")
+        if os.path.isfile(cfg_p):
+            try:
+                dom = json.load(open(cfg_p, encoding="utf-8")).get("domain", "").strip().rstrip("/")
+                if dom.startswith("http"):
+                    pub_base = dom
+            except Exception:
+                pass
+    pub_base = pub_base or "https://mcpguard-production-1e3e7264.up.railway.app"
+    res["badge_markdown"] = f"[![MCPGuard {res['grade']} ({res['safety_score']}/100)]({pub_base}/badge/{repo}.svg)]({pub_base}/?utm_source=badge&repo={repo})"
     if db:
         db.save_repo_scan(repo, res)
     return res

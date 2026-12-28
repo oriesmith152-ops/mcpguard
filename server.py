@@ -580,7 +580,8 @@ class Handler(BaseHTTPRequestHandler):
                     rep = {"repo": repo, "grade": "UNAVAILABLE", "safety_score": 0, "token_tax": 0, "findings": [], "scanned_files": []}
             tok = db.create_report_link(repo or "unknown", rep or {}, is_test=is_test)
             cfg = load_checkout_config()
-            base_url = cfg["domain"] if cfg["domain"].startswith("http") else f"http://{self.headers.get('Host', '127.0.0.1:8787')}"
+            proto = (self.headers.get("X-Forwarded-Proto") or "http").split(",")[0].strip()
+            base_url = cfg["domain"].rstrip("/") if cfg["domain"].startswith("http") else f"{proto}://{self.headers.get('Host', '127.0.0.1:8787')}"
             report_url = f"{base_url}/report/{tok}"
             mailer = EmailSequenceManager(DB_PATH)
             mail_notice = ""
