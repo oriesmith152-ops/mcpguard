@@ -140,7 +140,29 @@ AI_CHECK_TEMPLATE = r"""<!doctype html>
 </div>
 
 <script>
-const UTM = new URLSearchParams(location.search).get('utm_source') || 'direct';
+const QS = new URLSearchParams(location.search);
+function resolveUtmSource() {
+  const path = (location.pathname || '').toLowerCase();
+  let raw = (QS.get('utm_source') || QS.get('channel') || QS.get('from') || '').trim().toLowerCase();
+  if (!raw) {
+    if (path.endsWith('/douyin') || path.endsWith('/dy')) raw = 'douyin';
+    else if (path.endsWith('/xhs') || path.endsWith('/xiaohongshu')) raw = 'xiaohongshu';
+  }
+  const map = { dy: 'douyin', douyin: 'douyin', douyin_video: 'douyin', '抖音': 'douyin', xhs: 'xiaohongshu', xiaohongshu: 'xiaohongshu', red: 'xiaohongshu', rednote: 'xiaohongshu', '小红书': 'xiaohongshu' };
+  if (map[raw]) return map[raw];
+  if (!raw) {
+    const ref = (document.referrer || '').toLowerCase();
+    if (ref.includes('douyin.com') || ref.includes('iesdouyin.com')) return 'douyin';
+    if (ref.includes('xiaohongshu.com') || ref.includes('xhslink.com')) return 'xiaohongshu';
+    return 'direct';
+  }
+  return raw.slice(0, 40);
+}
+const UTM = resolveUtmSource();
+const UTM_CAMPAIGN = (QS.get('utm_campaign') || '').trim().slice(0, 40);
+const UTM_CONTENT = (QS.get('utm_content') || '').trim().slice(0, 40);
+const IS_TEST = QS.get('test') === '1';
+const UTM_SUFFIX = [UTM_CAMPAIGN ? ('c=' + UTM_CAMPAIGN) : '', UTM_CONTENT ? ('p=' + UTM_CONTENT) : ''].filter(Boolean).join(';');
 let hasShot = false;
 let lastLight = 'YELLOW';
 
@@ -218,7 +240,7 @@ function runQuickTrafficLight() {
   fetch('/api/utm-event', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event: 'ai_check_preview', utm_source: UTM, meta: scene + ':' + color })
+    body: JSON.stringify({ event: 'ai_check_preview', utm_source: UTM, meta: scene + ':' + color + (UTM_SUFFIX ? '|' + UTM_SUFFIX : ''), is_test: IS_TEST })
   }).catch(() => {});
 }
 
@@ -227,7 +249,7 @@ function openFakeDoor() {
   fetch('/api/utm-event', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event: 'fake_door_click', utm_source: UTM, meta: 'ai_beginner_check_9_9:' + lastLight })
+    body: JSON.stringify({ event: 'fake_door_click', utm_source: UTM, meta: 'ai_beginner_check_9_9:' + lastLight + (UTM_SUFFIX ? '|' + UTM_SUFFIX : ''), is_test: IS_TEST })
   }).catch(() => {});
 }
 
@@ -241,7 +263,7 @@ async function submitWaitlist() {
   const r = await fetch('/api/ai-check-waitlist', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, utm_source: UTM, light: lastLight })
+    body: JSON.stringify({ email, utm_source: UTM, utm_campaign: UTM_CAMPAIGN, utm_content: UTM_CONTENT, light: lastLight, is_test: IS_TEST })
   });
   const d = await r.json();
   if (d.ok) {

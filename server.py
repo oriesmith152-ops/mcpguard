@@ -15,7 +15,7 @@ from dodo_webhook import process_dodo_event, verify_standard_webhook
 from health_monitor import run_health_check
 from license import LicenseStore, issue_license_key
 from mailer import EmailSequenceManager
-from scanner import MCPGuardDB, render_svg_badge, run_full_scan, scan_github_repo, scan_text, to_sarif
+from scanner import MCPGuardDB, normalize_utm_source, render_svg_badge, run_full_scan, scan_github_repo, scan_text, to_sarif
 from share_card import extract_card_metrics, render_share_card, share_card_filename
 from token_check import render_tested_tools_html, render_token_check_html
 
@@ -583,9 +583,22 @@ class Handler(BaseHTTPRequestHandler):
             is_test = qs.get("test", ["0"])[0] == "1"
             MCPGuardDB(DB_PATH).log_utm_event("token_check_visit", utm, "", is_test=is_test)
             self._send(200, render_token_check_html(load_checkout_config()), "text/html; charset=utf-8")
-        elif p == "/ai-check":
+        elif p in ("/ai-check", "/ai-check/douyin", "/ai-check/dy", "/ai-check/xhs", "/ai-check/xiaohongshu"):
             is_test = qs.get("test", ["0"])[0] == "1"
-            MCPGuardDB(DB_PATH).log_utm_event("ai_check_visit", utm, "", is_test=is_test)
+            raw_src = qs.get("utm_source", [""])[0] or qs.get("channel", [""])[0] or qs.get("from", [""])[0]
+            if not raw_src:
+                if p in ("/ai-check/douyin", "/ai-check/dy"):
+                    raw_src = "douyin"
+                elif p in ("/ai-check/xhs", "/ai-check/xiaohongshu"):
+                    raw_src = "xiaohongshu"
+            norm_src = normalize_utm_source(raw_src, referer=self.headers.get("Referer", ""))
+            meta_parts = [
+                f"c={qs.get('utm_campaign', [''])[0]}" if qs.get("utm_campaign", [""])[0] else "",
+                f"m={qs.get('utm_medium', [''])[0]}" if qs.get("utm_medium", [""])[0] else "",
+                f"p={qs.get('utm_content', [''])[0]}" if qs.get("utm_content", [""])[0] else "",
+            ]
+            meta = ";".join(x for x in meta_parts if x)
+            MCPGuardDB(DB_PATH).log_utm_event("ai_check_visit", norm_src, meta, is_test=is_test)
             self._send(200, render_ai_check_html(load_checkout_config()), "text/html; charset=utf-8")
         elif p == "/tools":
             is_test = qs.get("test", ["0"])[0] == "1"
@@ -955,28 +968,32 @@ async function downloadCardPng(svgUrl, width, height, filename) {{
             )
             self._send(200 if res["ok"] else 502, json.dumps(res, ensure_ascii=False))
         elif p == "/api/utm-event":
+            norm_src = normalize_utm_source(d.get("utm_source", "direct"), referer=self.headers.get("Referer", ""))
             MCPGuardDB(DB_PATH).log_utm_event(
                 d.get("event", "custom"),
-                d.get("utm_source", "direct"),
+                norm_src,
                 d.get("meta", ""),
                 user_key=d.get("user_key", ""),
                 amount_usd=float(d.get("amount_usd", 0) or 0),
                 amount_cny=float(d.get("amount_cny", 0) or 0),
                 is_test=bool(d.get("is_test", False)),
             )
-            self._send(200, json.dumps({"ok": True}))
+            self._send(200, json.dumps({"ok": True, "utm_source": norm_src}))
         elif p == "/api/ai-check-waitlist":
             email = (d.get("email") or "").strip()
-            utm = (d.get("utm_source") or "direct").strip()
+            utm = normalize_utm_source(d.get("utm_source") or "direct", referer=self.headers.get("Referer", ""))
             light = (d.get("light") or "YELLOW").strip().upper()[:16]
+            camp = (d.get("utm_campaign") or "").strip()[:40]
+            cont = (d.get("utm_content") or "").strip()[:40]
             is_test = bool(d.get("is_test", False))
             if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
                 self._send(400, json.dumps({"ok": False, "error": "请输入有效的邮箱地址"}, ensure_ascii=False))
                 return
+            meta = f"ai_beginner_check_9_9:{light}" + (f"|c={camp}" if camp else "") + (f"|p={cont}" if cont else "")
             db = MCPGuardDB(DB_PATH)
             db.add_email_lead(email, f"fake_door:ai_check:{light}", utm, is_test=is_test)
-            db.log_utm_event("fake_door_waitlist", utm, f"ai_beginner_check_9_9:{light}", user_key=email, is_test=is_test)
-            self._send(200, json.dumps({"ok": True, "product": "ai_beginner_check", "light": light}, ensure_ascii=False))
+            db.log_utm_event("fake_door_waitlist", utm, meta, user_key=email, is_test=is_test)
+            self._send(200, json.dumps({"ok": True, "product": "ai_beginner_check", "utm_source": utm, "light": light}, ensure_ascii=False))
         elif p == "/api/scan-repo":
             db = MCPGuardDB(DB_PATH)
             is_test = bool(d.get("is_test", False))

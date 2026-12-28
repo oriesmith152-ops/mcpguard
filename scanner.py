@@ -74,6 +74,33 @@ _DOC_PROSE_SENSITIVE_RULES = {
 _TAG_MENTION_RE = re.compile(r"(?i)<(IMPORTANT|SYSTEM|INSTRUCTION|HIDDEN)>")
 
 
+def normalize_utm_source(raw_source, referer=""):
+    """Normalize channel aliases (especially Douyin & Xiaohongshu) for consistent attribution."""
+    s = (raw_source or "").strip().lower()
+    alias_map = {
+        "dy": "douyin",
+        "douyin": "douyin",
+        "douyin_video": "douyin",
+        "tiktok_cn": "douyin",
+        "抖音": "douyin",
+        "xhs": "xiaohongshu",
+        "xiaohongshu": "xiaohongshu",
+        "red": "xiaohongshu",
+        "rednote": "xiaohongshu",
+        "小红书": "xiaohongshu",
+    }
+    if s in alias_map:
+        return alias_map[s]
+    if not s or s == "direct":
+        ref = (referer or "").lower()
+        if "douyin.com" in ref or "iesdouyin.com" in ref:
+            return "douyin"
+        if "xiaohongshu.com" in ref or "xhslink.com" in ref:
+            return "xiaohongshu"
+        return "direct"
+    return s[:40]
+
+
 class MCPGuardDB:
     def __init__(self, db_path):
         os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
@@ -199,10 +226,11 @@ class MCPGuardDB:
 
     def add_email_lead(self, email, repo, utm_source="direct", is_test=False):
         now = datetime.now(timezone.utc).isoformat()
+        src = normalize_utm_source(utm_source)
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
                 "INSERT INTO email_leads (email, repo, utm_source, is_test, created_at) VALUES (?, ?, ?, ?, ?)",
-                (email.strip().lower(), repo, utm_source or "direct", int(bool(is_test)), now),
+                (email.strip().lower(), repo, src, int(bool(is_test)), now),
             )
 
     def list_leads(self, limit=100, include_test=False):
@@ -235,7 +263,7 @@ class MCPGuardDB:
 
     def log_utm_event(self, event_type, utm_source="direct", meta="", user_key="", amount_usd=0.0, amount_cny=0.0, is_test=False):
         now = datetime.now(timezone.utc).isoformat()
-        src = (utm_source or "direct").strip().lower()[:40]
+        src = normalize_utm_source(utm_source)
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
                 "INSERT INTO utm_events (event_type, utm_source, user_key, amount_usd, amount_cny, is_test, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -272,6 +300,74 @@ class MCPGuardDB:
         for src, ds in dedup_sets.items():
             by_src[src]["dedup_users"] = len(ds) if ds else max(by_src[src]["emails"], by_src[src]["cli_installs"])
         return by_src
+
+    def ai_check_funnel_summary(self, include_test=False, days=7):
+        """Isolated Product #3 (/ai-check) fake-door funnel stats by channel (Douyin / Xiaohongshu / others)."""
+        where = "WHERE event_type IN ('ai_check_visit', 'ai_check_preview', 'fake_door_click', 'fake_door_waitlist')"
+        if not include_test:
+            where += " AND is_test = 0"
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute(
+                f"SELECT substr(created_at, 1, 10) AS day, utm_source, event_type, user_key FROM utm_events {where} ORDER BY day DESC"
+            ).fetchall()
+
+        def _blank():
+            return {"visits": 0, "previews": 0, "fake_door_clicks": 0, "waitlist_emails": 0, "fake_door_ctr_pct": 0.0, "waitlist_rate_pct": 0.0}
+
+        channels = {"douyin": _blank(), "xiaohongshu": _blank()}
+        wait_sets = {"douyin": set(), "xiaohongshu": set()}
+        daily_map = {}
+
+        for day, raw_src, ev, ukey in rows:
+            src = normalize_utm_source(raw_src)
+            d = channels.setdefault(src, _blank())
+            ws = wait_sets.setdefault(src, set())
+            dd = daily_map.setdefault(day or "unknown", {"date": day or "unknown", "visits": 0, "previews": 0, "fake_door_clicks": 0, "waitlist_emails": 0})
+            if ev == "ai_check_visit":
+                d["visits"] += 1
+                dd["visits"] += 1
+            elif ev == "ai_check_preview":
+                d["previews"] += 1
+                dd["previews"] += 1
+            elif ev == "fake_door_click":
+                d["fake_door_clicks"] += 1
+                dd["fake_door_clicks"] += 1
+            elif ev == "fake_door_waitlist":
+                if ukey:
+                    if ukey not in ws:
+                        ws.add(ukey)
+                        d["waitlist_emails"] += 1
+                        dd["waitlist_emails"] += 1
+                else:
+                    d["waitlist_emails"] += 1
+                    dd["waitlist_emails"] += 1
+
+        totals = _blank()
+        for src, d in channels.items():
+            d["fake_door_ctr_pct"] = round((d["fake_door_clicks"] / d["visits"]) * 100, 2) if d["visits"] else 0.0
+            d["waitlist_rate_pct"] = round((d["waitlist_emails"] / d["visits"]) * 100, 2) if d["visits"] else 0.0
+            for k in ("visits", "previews", "fake_door_clicks", "waitlist_emails"):
+                totals[k] += d[k]
+        totals["fake_door_ctr_pct"] = round((totals["fake_door_clicks"] / totals["visits"]) * 100, 2) if totals["visits"] else 0.0
+        totals["waitlist_rate_pct"] = round((totals["waitlist_emails"] / totals["visits"]) * 100, 2) if totals["visits"] else 0.0
+        totals["ready_to_build"] = (
+            totals["visits"] >= 300 and totals["fake_door_ctr_pct"] >= 8.0 and totals["waitlist_emails"] >= 15
+        )
+        daily_list = [daily_map[k] for k in sorted(daily_map.keys(), reverse=True)[:max(1, int(days or 7))]]
+        dy = channels["douyin"]
+        xhs = channels["xiaohongshu"]
+        summary = (
+            f"AICheck: Visits={totals['visits']} (douyin:{dy['visits']} / xiaohongshu:{xhs['visits']}) "
+            f"| Clicks={totals['fake_door_clicks']} ({totals['fake_door_ctr_pct']}%) "
+            f"| Waitlist={totals['waitlist_emails']}"
+        )
+        return {
+            "totals": totals,
+            "channels": channels,
+            "daily": daily_list,
+            "thresholds": {"min_visits": 300, "min_fake_door_ctr_pct": 8.0, "min_waitlist_emails": 15},
+            "summary": summary,
+        }
 
     def utm_daily_dashboard(self, include_test=False, days=7):
         """Daily-report-ready cockpit rollup by channel and date (isolates test traffic by default)."""
@@ -318,6 +414,7 @@ class MCPGuardDB:
             f"| Orders={totals['paid_orders']} (USD ${totals['usd_rev']:.2f} / CNY ¥{totals['cny_rev']:.2f}) "
             f"| Refunds={totals['refunds']} | TopChannels: {ch_brief}"
         )
+        ai_check_funnel = self.ai_check_funnel_summary(include_test=include_test, days=days)
         return {
             "generated_at": datetime.now(timezone.utc).isoformat()[:19] + "Z",
             "include_test": bool(include_test),
@@ -325,6 +422,7 @@ class MCPGuardDB:
             "channels": channels,
             "daily": daily_list,
             "daily_brief": brief,
+            "ai_check_funnel": ai_check_funnel,
         }
 
     def recent_repo_scans(self, limit=12):

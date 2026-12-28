@@ -1071,6 +1071,77 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_ai_check_douyin_and_xiaohongshu_utm_funnel_attribution(self):
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        import server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dbp = os.path.join(tmp, "aicheck_utm.db")
+            orig_db, orig_err, orig_host = server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST
+            server.DB_PATH = dbp
+            server.ERROR_LOG_PATH = os.path.join(tmp, "errors.log")
+            server.BIND_HOST = "0.0.0.0"
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # Douyin via short alias path + query alias `dy`
+                urllib.request.urlopen(f"{base}/ai-check/douyin", timeout=5).read()
+                urllib.request.urlopen(f"{base}/ai-check?utm_source=dy&utm_campaign=video1", timeout=5).read()
+                # Xiaohongshu via short alias path + Referer fallback
+                urllib.request.urlopen(f"{base}/ai-check/xhs", timeout=5).read()
+                ref_req = urllib.request.Request(f"{base}/ai-check", headers={"Referer": "https://www.xiaohongshu.com/explore/123"})
+                urllib.request.urlopen(ref_req, timeout=5).read()
+                # Test visit should NOT pollute real funnel
+                urllib.request.urlopen(f"{base}/ai-check/douyin?test=1", timeout=5).read()
+
+                # Fake-door click + waitlist for Douyin & Xiaohongshu
+                for payload in (
+                    {"event": "fake_door_click", "utm_source": "dy", "meta": "ai_beginner_check_9_9:RED"},
+                    {"event": "fake_door_click", "utm_source": "xhs", "meta": "ai_beginner_check_9_9:YELLOW"},
+                ):
+                    req = urllib.request.Request(
+                        f"{base}/api/utm-event",
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    urllib.request.urlopen(req, timeout=5).read()
+
+                wl_req = urllib.request.Request(
+                    f"{base}/api/ai-check-waitlist",
+                    data=json.dumps({"email": "xhs-user@example.com", "utm_source": "xhs", "light": "RED"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                urllib.request.urlopen(wl_req, timeout=5).read()
+
+                with patch.dict(os.environ, {"MCPGUARD_ADMIN_TOKEN": "tok-ai-check"}, clear=False):
+                    stats_req = urllib.request.Request(f"{base}/api/utm-stats", headers={"Authorization": "Bearer tok-ai-check"})
+                    with urllib.request.urlopen(stats_req, timeout=5) as r:
+                        dash = json.loads(r.read().decode("utf-8"))
+
+                # Main MCPGuard funnel remains unpolluted
+                self.assertEqual(dash["totals"]["visits"], 0)
+                af = dash["ai_check_funnel"]
+                self.assertEqual(af["totals"]["visits"], 4)
+                self.assertEqual(af["channels"]["douyin"]["visits"], 2)
+                self.assertEqual(af["channels"]["douyin"]["fake_door_clicks"], 1)
+                self.assertEqual(af["channels"]["douyin"]["fake_door_ctr_pct"], 50.0)
+                self.assertEqual(af["channels"]["xiaohongshu"]["visits"], 2)
+                self.assertEqual(af["channels"]["xiaohongshu"]["fake_door_clicks"], 1)
+                self.assertEqual(af["channels"]["xiaohongshu"]["waitlist_emails"], 1)
+                self.assertFalse(af["totals"]["ready_to_build"])
+                self.assertIn("douyin:2 / xiaohongshu:2", af["summary"])
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST = orig_db, orig_err, orig_host
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
