@@ -12,6 +12,7 @@ Trust in a security tool requires total transparency about what it **does** and 
 - Semantic prompt injections written in natural conversational prose without trigger keywords or invisible Unicode.
 - Malicious compiled native binaries inside bundled dependencies.
 
-## Privacy Guarantee
+## Privacy & Offline Licensing Guarantee
 - Local CLI and local Web UI run **100% offline** with zero telemetry.
 - Public GitHub repo scanning fetches only public metadata and up to 8 top manifest/entry files directly from GitHub.
+- Pro licenses (`MCPG-PRO-...`) use asymmetric **Ed25519** signatures: the CLI verifies licenses completely offline using an embedded public key, the signing private key never ships with the CLI or repository, and license tokens contain no email address or personal data.

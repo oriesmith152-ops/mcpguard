@@ -26,10 +26,15 @@ python3 server.py
 ## Deploy to Production (Fly.io / Railway / Render / Docker)
 ```bash
 docker build -t mcpguard .
-docker run -p 8787:8787 -e MCPGUARD_LICENSE_SECRET="your-random-secret" mcpguard
+docker run -p 8787:8787 \
+  -e MCPGUARD_DATA_DIR=/app/data \
+  -e MCPGUARD_LICENSE_PRIVATE_KEY="<32-byte-ed25519-hex-seed>" \
+  -e MCPGUARD_ADMIN_TOKEN="<admin-token>" \
+  -e MCPGUARD_WEBHOOK_SECRET="<webhook-secret>" \
+  mcpguard
 ```
 
 ## Pricing
 - **Open CLI & Web Scanner**: `$0` (MIT)
-- **Indie Pro**: `$29 Lifetime` (Rug-Pull Drift Guard, Cross-Agent Auto-Audit, Offline License Key)
-- **Team CI Gate**: `$49 / month` (GitHub Actions PR Gate, SARIF 2.1.0, Org Allowlists)
+- **Indie Pro**: `$29 Early Bird / $39 Lifetime` (Cross-Agent Batch Scan, Local SQLite Rug-Pull Baseline, Full Export, Offline Ed25519 License Key)
+- **Team CI Gate**: `$99 / repo / month` or `$15 / user / month` (GitHub Actions PR Gate, SARIF 2.1.0, Cloud Rules, Team Allowlists & Audit Logs)

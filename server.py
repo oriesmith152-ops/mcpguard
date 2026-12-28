@@ -216,7 +216,7 @@ INDEX_HTML = r"""<!doctype html>
         <ul>
           <li>Everything in Free + Cross-agent batch scanning</li>
           <li>Persistent SQLite <strong>Rug-Pull baseline alerts</strong></li>
-          <li>Offline signed HMAC license key</li>
+          <li>Offline signed Ed25519 license key</li>
           <li>Full line-by-line JSON &amp; Markdown export</li>
         </ul>
         <a class="btn btn-pro" id="proBuyBtn" href="#" target="_blank" onclick="trackCheckout('pro')">Get Pro for $29 (¥199) →</a>
@@ -405,7 +405,7 @@ async function activateLic() {
   const k = document.getElementById('licInput').value.trim();
   const d = await (await fetch('/api/license/activate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key:k})})).json();
   if (d.valid) {
-    document.getElementById('licMsg').textContent = `✅ Activated ${d.tier} for ${d.email}`;
+    document.getElementById('licMsg').textContent = `✅ Activated ${d.tier} (${d.id})`;
     document.getElementById('tierBadge').textContent = d.tier + ' ACTIVATED ✅';
   } else {
     document.getElementById('licMsg').style.color = '#ef4444';
@@ -616,11 +616,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if d.get("simulate_license_fail"):
                     raise RuntimeError("Simulated keygen failure")
-                key = issue_license_key(tier, email)
+                key = issue_license_key(tier)
                 LicenseStore(DB_PATH).activate(key, provider="webhook_test" if is_test else "webhook")
                 EmailSequenceManager(DB_PATH).mark_paid(email, tier=tier, is_test=is_test)
                 MCPGuardDB(DB_PATH).log_utm_event("payment", utm, tier, user_key=email, amount_usd=amount_usd, amount_cny=amount_cny, is_test=is_test)
-                self._send(200, json.dumps({"ok": True, "license_key": key, "tier": tier, "email": email, "is_test": is_test}))
+                self._send(200, json.dumps({"ok": True, "license_key": key, "tier": tier, "is_test": is_test}))
             except Exception as e:
                 eid = log_server_error("LICENSE_ISSUE_FAILED", f"email={email} err={e}")
                 self._send(500, json.dumps({"error": f"发卡异常（错误编号 {eid}），款项安全，请联系支持邮箱补发密钥。", "error_id": eid}))
