@@ -255,7 +255,7 @@ class MCPGuardDB:
                 "usd_rev": 0.0, "cny_rev": 0.0, "refunds": 0,
             })
             ds = dedup_sets.setdefault(src, set())
-            if ev == "visit": d["visits"] += 1
+            if ev in ("visit", "token_check_visit", "tools_visit"): d["visits"] += 1
             elif ev == "scan": d["scans"] += 1
             elif ev == "email_unlock":
                 d["emails"] += 1
@@ -272,6 +272,60 @@ class MCPGuardDB:
         for src, ds in dedup_sets.items():
             by_src[src]["dedup_users"] = len(ds) if ds else max(by_src[src]["emails"], by_src[src]["cli_installs"])
         return by_src
+
+    def utm_daily_dashboard(self, include_test=False, days=7):
+        """Daily-report-ready cockpit rollup by channel and date (isolates test traffic by default)."""
+        channels = self.utm_funnel_summary(include_test=include_test)
+        totals = {
+            "visits": 0, "scans": 0, "emails": 0, "cli_installs": 0,
+            "dedup_users": 0, "checkout_clicks": 0, "paid_orders": 0,
+            "usd_rev": 0.0, "cny_rev": 0.0, "refunds": 0,
+        }
+        for d in channels.values():
+            for k in ("visits", "scans", "emails", "cli_installs", "dedup_users", "checkout_clicks", "paid_orders", "refunds"):
+                totals[k] += d[k]
+            totals["usd_rev"] = round(totals["usd_rev"] + d["usd_rev"], 2)
+            totals["cny_rev"] = round(totals["cny_rev"] + d["cny_rev"], 2)
+
+        totals["visit_to_email_rate"] = round((totals["emails"] / totals["visits"]) * 100, 2) if totals["visits"] else 0.0
+        totals["email_to_paid_rate"] = round((totals["paid_orders"] / totals["emails"]) * 100, 2) if totals["emails"] else 0.0
+
+        where = "" if include_test else "WHERE is_test = 0"
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute(
+                f"SELECT substr(created_at, 1, 10) AS day, event_type, amount_usd, amount_cny FROM utm_events {where} ORDER BY day DESC"
+            ).fetchall()
+        daily_map = {}
+        for day, ev, usd, cny in rows:
+            if not day:
+                continue
+            dd = daily_map.setdefault(day, {"date": day, "visits": 0, "scans": 0, "emails": 0, "checkout_clicks": 0, "paid_orders": 0, "refunds": 0, "usd_rev": 0.0, "cny_rev": 0.0})
+            if ev in ("visit", "token_check_visit", "tools_visit"): dd["visits"] += 1
+            elif ev == "scan": dd["scans"] += 1
+            elif ev == "email_unlock": dd["emails"] += 1
+            elif ev == "checkout_click": dd["checkout_clicks"] += 1
+            elif ev == "payment":
+                dd["paid_orders"] += 1
+                dd["usd_rev"] = round(dd["usd_rev"] + float(usd or 0), 2)
+                dd["cny_rev"] = round(dd["cny_rev"] + float(cny or 0), 2)
+            elif ev == "refund": dd["refunds"] += 1
+
+        daily_list = [daily_map[k] for k in sorted(daily_map.keys(), reverse=True)[:max(1, int(days or 7))]]
+        top_ch = sorted(channels.items(), key=lambda kv: (-kv[1]["paid_orders"], -kv[1]["emails"], -kv[1]["visits"]))[:5]
+        ch_brief = ", ".join(f"{k}(v:{v['visits']}/e:{v['emails']}/o:{v['paid_orders']})" for k, v in top_ch) or "none"
+        brief = (
+            f"Visits={totals['visits']} | Scans={totals['scans']} | Emails={totals['emails']} "
+            f"| Orders={totals['paid_orders']} (USD ${totals['usd_rev']:.2f} / CNY ¥{totals['cny_rev']:.2f}) "
+            f"| Refunds={totals['refunds']} | TopChannels: {ch_brief}"
+        )
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat()[:19] + "Z",
+            "include_test": bool(include_test),
+            "totals": totals,
+            "channels": channels,
+            "daily": daily_list,
+            "daily_brief": brief,
+        }
 
     def recent_repo_scans(self, limit=12):
         with sqlite3.connect(self.db_path) as conn:

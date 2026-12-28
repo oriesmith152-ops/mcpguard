@@ -19,7 +19,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 
-from license import issue_license_key
+from license import LicenseStore, issue_license_key
 from mailer import EmailSequenceManager
 from scanner import MCPGuardDB
 
@@ -243,12 +243,31 @@ def process_dodo_event(db_path: str, webhook_id: str, event: dict, support_email
 
     if ev_type in ("refund.succeeded", "payment.refunded"):
         refund_id = str(data.get("refund_id") or "")
+        metadata = data.get("metadata") or {}
+        is_test = bool(data.get("test_mode") or metadata.get("is_test") in (True, "true", "1"))
         order = store.get_order(payment_id) if payment_id else None
+        license_revoked = False
         if order:
             store.mark_refunded(payment_id, refund_id=refund_id)
-            MCPGuardDB(db_path).log_utm_event("refund", "direct", f"dodo:{payment_id}:{refund_id}", user_key=order["customer_email"])
+            rev = LicenseStore(db_path).revoke(order["license_key"], reason="refund", refund_id=refund_id)
+            license_revoked = bool(rev.get("revoked"))
+            MCPGuardDB(db_path).log_utm_event(
+                "refund",
+                str(metadata.get("utm_source") or "direct"),
+                f"dodo:{payment_id}:{refund_id}",
+                user_key=order["customer_email"],
+                is_test=is_test,
+            )
         store.record_event(webhook_id, ev_type, payment_id, "refund_recorded" if order else "refund_no_local_order")
-        return 200, {"ok": True, "event": ev_type, "payment_id": payment_id, "refunded": bool(order)}
+        return 200, {
+            "ok": True,
+            "event": ev_type,
+            "payment_id": payment_id,
+            "refund_id": refund_id,
+            "refunded": bool(order),
+            "license_revoked": license_revoked,
+            "is_test": is_test,
+        }
 
     # Acknowledge unhandled Dodo events gracefully (200 OK per Standard Webhooks best practices)
     store.record_event(webhook_id, ev_type or "unknown", payment_id, "ignored")

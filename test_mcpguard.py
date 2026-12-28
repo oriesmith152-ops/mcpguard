@@ -770,6 +770,154 @@ class TestOneLineInstallAndShareCards(unittest.TestCase):
         ):
             self.assertIn(needle, readme_txt)
 
+    def test_three_email_sequence_self_test_via_brevo_api_zero_pollution(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        import server
+
+        sent_payloads = []
+        class _FakeResp:
+            status = 201
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"messageId":"<seq-ok>"}'
+
+        real_urlopen = urllib.request.urlopen
+        def selective_urlopen(req, timeout=10):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if url == BREVO_API_URL:
+                sent_payloads.append(json.loads(req.data.decode("utf-8")))
+                return _FakeResp()
+            return real_urlopen(req, timeout=timeout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dbp = os.path.join(tmp, "seq.db")
+            orig_db, orig_err, orig_host = server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST
+            server.DB_PATH = dbp
+            server.ERROR_LOG_PATH = os.path.join(tmp, "errors.log")
+            server.BIND_HOST = "0.0.0.0"
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                with patch.dict(os.environ, {"BREVO_API_KEY": "xkeysib-test-fixture", "MCPGUARD_ADMIN_TOKEN": "adm-tok-fixture"}, clear=False), \
+                     patch("urllib.request.urlopen", side_effect=selective_urlopen):
+                    # Unauthorized call MUST fail-closed with 401
+                    req_unauth = urllib.request.Request(f"{base}/api/admin/test-email-sequence", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        real_urlopen(req_unauth, timeout=5)
+                    self.assertEqual(ctx.exception.code, 401)
+
+                    # Authorized call sends all 3 sequence emails via Brevo API
+                    req_ok = urllib.request.Request(
+                        f"{base}/api/admin/test-email-sequence",
+                        data=json.dumps({"to": "oriesmith152@gmail.com", "lang": "zh"}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "Authorization": "Bearer adm-tok-fixture"},
+                        method="POST",
+                    )
+                    buf = io.StringIO()
+                    with redirect_stdout(buf):
+                        with real_urlopen(req_ok, timeout=5) as r:
+                            self.assertEqual(r.status, 200)
+                            body = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(body["ok"])
+                    self.assertTrue(body["is_test"])
+                    self.assertFalse(body["pollutes_real_data"])
+                    self.assertEqual(len(body["results"]), 3)
+                    self.assertEqual([x["step"] for x in body["results"]], ["email_1", "email_2", "email_3"])
+                    self.assertTrue(all(x["status"] == "sent_brevo_api" and x["is_test"] for x in body["results"]))
+                    self.assertEqual(len(sent_payloads), 3)
+                    self.assertIn("SELF-TEST 1/3", sent_payloads[0]["subject"])
+                    self.assertIn("SELF-TEST 2/3", sent_payloads[1]["subject"])
+                    self.assertIn("SELF-TEST 3/3", sent_payloads[2]["subject"])
+                    # Zero pollution of real email leads or UTM stats
+                    db = MCPGuardDB(dbp)
+                    self.assertEqual(db.leads_count(include_test=False), 0)
+                    self.assertEqual(db.utm_daily_dashboard(include_test=False)["totals"]["emails"], 0)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST = orig_db, orig_err, orig_host
+
+    def test_refund_webhook_rehearsal_and_license_revocation(self):
+        import refund_webhook_rehearsal
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            res = refund_webhook_rehearsal.run_refund_rehearsal()
+        self.assertTrue(res["ok"], f"Refund rehearsal checks failed: {res['checks']}")
+        self.assertTrue(res["checks"]["order_status_refunded"])
+        self.assertTrue(res["checks"]["license_revoked_in_store"])
+        self.assertTrue(res["checks"]["reactivation_blocked"])
+        self.assertTrue(res["checks"]["real_analytics_zero_pollution"])
+
+    def test_utm_stats_daily_cockpit_api_and_fail_closed_auth(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        import server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dbp = os.path.join(tmp, "utm.db")
+            db = MCPGuardDB(dbp)
+            # Real traffic across channels
+            db.log_utm_event("visit", "xiaohongshu", "", is_test=False)
+            db.log_utm_event("token_check_visit", "xiaohongshu", "", is_test=False)
+            db.log_utm_event("email_unlock", "xiaohongshu", "owner/repo", user_key="a@dev.io", is_test=False)
+            db.log_utm_event("payment", "xiaohongshu", "afdian:PRO", user_key="a@dev.io", amount_cny=99.0, is_test=False)
+            db.log_utm_event("visit", "hn", "", is_test=False)
+            db.log_utm_event("payment", "hn", "dodo:PRO", user_key="b@dev.io", amount_usd=29.0, is_test=False)
+            # Test traffic MUST be excluded by default
+            db.log_utm_event("payment", "hn", "test", user_key="t@dev.io", amount_usd=999.0, is_test=True)
+
+            orig_db, orig_err, orig_host = server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST
+            server.DB_PATH = dbp
+            server.ERROR_LOG_PATH = os.path.join(tmp, "errors.log")
+            server.BIND_HOST = "0.0.0.0"
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # Fail-closed even when token unset on 0.0.0.0
+                with patch.dict(os.environ, {"MCPGUARD_ADMIN_TOKEN": ""}, clear=False):
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(f"{base}/api/utm-stats", timeout=5)
+                    self.assertEqual(ctx.exception.code, 401)
+
+                with patch.dict(os.environ, {"MCPGUARD_ADMIN_TOKEN": "cockpit-tok-123"}, clear=False):
+                    # Wrong token rejected 401
+                    bad_req = urllib.request.Request(f"{base}/api/utm-stats", headers={"Authorization": "Bearer wrong"})
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(bad_req, timeout=5)
+                    self.assertEqual(ctx.exception.code, 401)
+
+                    # Valid token returns daily cockpit rollup cleanly isolated from test rows
+                    ok_req = urllib.request.Request(f"{base}/api/utm-stats", headers={"Authorization": "Bearer cockpit-tok-123"})
+                    with urllib.request.urlopen(ok_req, timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                        dash = json.loads(r.read().decode("utf-8"))
+                    self.assertFalse(dash["include_test"])
+                    self.assertEqual(dash["totals"]["visits"], 3)
+                    self.assertEqual(dash["totals"]["emails"], 1)
+                    self.assertEqual(dash["totals"]["paid_orders"], 2)
+                    self.assertEqual(dash["totals"]["usd_rev"], 29.0)
+                    self.assertEqual(dash["totals"]["cny_rev"], 99.0)
+                    self.assertEqual(dash["channels"]["xiaohongshu"]["visits"], 2)
+                    self.assertEqual(dash["channels"]["xiaohongshu"]["cny_rev"], 99.0)
+                    self.assertEqual(dash["channels"]["hn"]["usd_rev"], 29.0)
+                    self.assertGreaterEqual(len(dash["daily"]), 1)
+                    self.assertIn("Orders=2", dash["daily_brief"])
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                server.DB_PATH, server.ERROR_LOG_PATH, server.BIND_HOST = orig_db, orig_err, orig_host
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

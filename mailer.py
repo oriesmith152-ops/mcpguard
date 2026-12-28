@@ -272,7 +272,67 @@ class EmailSequenceManager:
             for r in rows
         ]
 
-    def process_due(self, now_iso=None, force_smtp_fail=False):
+    def send_sequence_self_test(
+        self,
+        to_email: str,
+        repo_name: str = "oriesmith152-ops/mcpguard",
+        report_url: str = "https://mcpguard-production-1e3e7264.up.railway.app/report/ea3281f7ea981fe2",
+        checkout_url: str = "https://afdian.com/item/fadbabc8028711f28415525400c8052f",
+        deadline: str = "72h-early-bird",
+        lang: str = "zh",
+    ) -> dict:
+        """Send all 3 sequence emails (report, +48h, day5) immediately via Brevo API for production verification.
+        Tagged is_test=1 and never writes to email_leads or utm_events (zero pollution of real metrics).
+        """
+        lang = "zh" if lang == "zh" else "en"
+        now_iso = datetime.now(timezone.utc).isoformat()
+        ctx = {
+            "repo_name": repo_name,
+            "report_url": report_url,
+            "checkout_url": checkout_url,
+            "early_bird_deadline": deadline,
+        }
+        steps = [
+            ("email_1", "[SELF-TEST 1/3 Report] "),
+            ("email_2", "[SELF-TEST 2/3 +48h] "),
+            ("email_3", "[SELF-TEST 3/3 Day5] "),
+        ]
+        qids = []
+        with sqlite3.connect(self.db_path) as c:
+            for step, prefix in steps:
+                subj_t, body_t = TEMPLATES[lang][step]
+                cur = c.execute(
+                    """INSERT INTO email_queue (email, lang, step, subject, body, send_after, status, only_if_unpaid, is_test)
+                       VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, 1)""",
+                    (to_email.strip().lower(), lang, step, prefix + subj_t.format(**ctx), body_t.format(**ctx), now_iso),
+                )
+                qids.append(cur.lastrowid)
+
+        dispatch = self.process_due(now_iso=now_iso, force_real_transport=True, only_ids=qids)
+        with sqlite3.connect(self.db_path) as c:
+            placeholders = ",".join("?" for _ in qids)
+            rows = c.execute(
+                f"SELECT id, step, status, error_msg, sent_at, is_test FROM email_queue WHERE id IN ({placeholders}) ORDER BY id ASC",
+                qids,
+            ).fetchall()
+        results = [
+            {
+                "queue_id": r[0], "step": r[1], "status": r[2],
+                "error_msg": r[3], "sent_at": r[4], "is_test": bool(r[5]),
+            }
+            for r in rows
+        ]
+        return {
+            "ok": dispatch["failed"] == 0 and dispatch["dispatched"] == 3,
+            "recipient_domain": _recipient_domain(to_email),
+            "lang": lang,
+            "is_test": True,
+            "pollutes_real_data": False,
+            "dispatch": dispatch,
+            "results": results,
+        }
+
+    def process_due(self, now_iso=None, force_smtp_fail=False, force_real_transport=False, only_ids=None):
         now_iso = now_iso or datetime.now(timezone.utc).isoformat()
         brevo_key = os.environ.get("BREVO_API_KEY", "").strip()
         smtp_enabled = os.environ.get("SMTP_ENABLED") == "1" and bool(os.environ.get("SMTP_HOST"))
@@ -280,10 +340,17 @@ class EmailSequenceManager:
 
         sent = skipped = failed = 0
         with sqlite3.connect(self.db_path) as c:
-            rows = c.execute(
-                "SELECT id, email, step, subject, body, only_if_unpaid, is_test FROM email_queue WHERE status='queued' AND send_after <= ?",
-                (now_iso,),
-            ).fetchall()
+            if only_ids:
+                placeholders = ",".join("?" for _ in only_ids)
+                rows = c.execute(
+                    f"SELECT id, email, step, subject, body, only_if_unpaid, is_test FROM email_queue WHERE status='queued' AND send_after <= ? AND id IN ({placeholders})",
+                    [now_iso, *only_ids],
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT id, email, step, subject, body, only_if_unpaid, is_test FROM email_queue WHERE status='queued' AND send_after <= ?",
+                    (now_iso,),
+                ).fetchall()
             for qid, email, step, subj, body, only_unpaid, is_test in rows:
                 if only_unpaid:
                     paid = c.execute("SELECT 1 FROM paid_emails WHERE email=?", (email,)).fetchone()
@@ -293,8 +360,8 @@ class EmailSequenceManager:
                         continue
 
                 # Determine transport: Brevo HTTPS API first -> SMTP fallback -> local outbox
-                # Note: license_delivery ALWAYS uses real transport when configured (even if is_test=1)
-                use_real_transport = (not is_test) or (step == "license_delivery")
+                # Note: license_delivery & explicit admin self-tests ALWAYS use real transport when configured
+                use_real_transport = (not is_test) or (step == "license_delivery") or bool(force_real_transport)
                 if brevo_key and use_real_transport:
                     channel = "brevo_api"
                 elif smtp_enabled and use_real_transport:

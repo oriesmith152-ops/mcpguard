@@ -254,15 +254,67 @@ class LicenseStore:
                     v TEXT NOT NULL
                 )
             """)
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS revoked_licenses (
+                    license_key TEXT PRIMARY KEY,
+                    license_id TEXT NOT NULL DEFAULT '',
+                    reason TEXT NOT NULL DEFAULT 'refund',
+                    refund_id TEXT NOT NULL DEFAULT '',
+                    revoked_at TEXT NOT NULL
+                )
+            """)
             try:
                 c.execute("ALTER TABLE licenses ADD COLUMN license_id TEXT NOT NULL DEFAULT ''")
             except Exception:
                 pass
 
+    def is_revoked(self, key: str, public_key_hex: str = None) -> dict:
+        k = (key or "").strip()
+        if not k:
+            return {"revoked": False}
+        v = verify_license_key(k, public_key_hex=public_key_hex)
+        lid = v.get("id", "") if v.get("valid") else ""
+        with sqlite3.connect(self.db_path) as c:
+            if lid:
+                row = c.execute(
+                    "SELECT license_id, reason, refund_id, revoked_at FROM revoked_licenses WHERE license_key=? OR license_id=?",
+                    (k, lid),
+                ).fetchone()
+            else:
+                row = c.execute(
+                    "SELECT license_id, reason, refund_id, revoked_at FROM revoked_licenses WHERE license_key=?",
+                    (k,),
+                ).fetchone()
+        if not row:
+            return {"revoked": False}
+        return {"revoked": True, "license_id": row[0], "reason": row[1], "refund_id": row[2], "revoked_at": row[3]}
+
+    def revoke(self, key: str, reason: str = "refund", refund_id: str = "", public_key_hex: str = None) -> dict:
+        k = (key or "").strip()
+        if not k:
+            return {"revoked": False, "error": "Empty license key"}
+        v = verify_license_key(k, public_key_hex=public_key_hex)
+        lid = v.get("id", "") if v.get("valid") else ""
+        now = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(self.db_path) as c:
+            c.execute(
+                "INSERT OR REPLACE INTO revoked_licenses (license_key, license_id, reason, refund_id, revoked_at) VALUES (?, ?, ?, ?, ?)",
+                (k, lid, reason or "refund", refund_id or "", now),
+            )
+            cur_row = c.execute("SELECT v FROM settings WHERE k = 'active_license'").fetchone()
+            deactivated = False
+            if cur_row and cur_row[0].strip() == k:
+                c.execute("DELETE FROM settings WHERE k = 'active_license'")
+                deactivated = True
+        return {"revoked": True, "license_id": lid, "reason": reason, "refund_id": refund_id, "deactivated_active": deactivated, "revoked_at": now}
+
     def activate(self, key: str, provider: str = "manual", public_key_hex: str = None) -> dict:
         v = verify_license_key(key, public_key_hex=public_key_hex)
         if not v.get("valid"):
             return v
+        rev = self.is_revoked(key, public_key_hex=public_key_hex)
+        if rev.get("revoked"):
+            return {"valid": False, "revoked": True, "error": f"License revoked ({rev.get('reason', 'refund')})", "refund_id": rev.get("refund_id", "")}
         now = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.db_path) as c:
             c.execute(
@@ -277,6 +329,9 @@ class LicenseStore:
             row = c.execute("SELECT v FROM settings WHERE k = 'active_license'").fetchone()
         if not row:
             return {"active": False, "tier": "FREE"}
+        rev = self.is_revoked(row[0], public_key_hex=public_key_hex)
+        if rev.get("revoked"):
+            return {"active": False, "tier": "FREE", "revoked": True, "error": f"License revoked ({rev.get('reason', 'refund')})"}
         v = verify_license_key(row[0], public_key_hex=public_key_hex)
         if not v.get("valid"):
             return {"active": False, "tier": "FREE", "error": v.get("error")}

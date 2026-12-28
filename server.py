@@ -772,7 +772,11 @@ async function downloadCardPng(svgUrl, width, height, filename) {{
                 self._send(401, json.dumps({"error": "Unauthorized: set Authorization: Bearer <MCPGUARD_ADMIN_TOKEN>"}))
                 return
             inc = qs.get("include_test", ["0"])[0] == "1"
-            self._send(200, json.dumps(MCPGuardDB(DB_PATH).utm_funnel_summary(include_test=inc), ensure_ascii=False))
+            days = int(qs.get("days", ["7"])[0] or 7)
+            fmt = qs.get("format", ["dashboard"])[0]
+            db = MCPGuardDB(DB_PATH)
+            payload = db.utm_funnel_summary(include_test=inc) if fmt == "legacy" else db.utm_daily_dashboard(include_test=inc, days=days)
+            self._send(200, json.dumps(payload, ensure_ascii=False))
         elif p == "/api/admin/email-queue":
             if not _is_admin_authorized(self.headers):
                 self._send(401, json.dumps({"error": "Unauthorized"}))
@@ -830,6 +834,25 @@ async function downloadCardPng(svgUrl, width, height, filename) {{
             qid = d.get("queue_id")
             res = EmailSequenceManager(DB_PATH).retry_failed(queue_id=qid)
             self._send(200, json.dumps({"ok": True, "retry": res}, ensure_ascii=False))
+        elif p == "/api/admin/test-email-sequence":
+            if not _is_admin_authorized(self.headers):
+                self._send(401, json.dumps({"error": "Unauthorized: set Authorization: Bearer <MCPGUARD_ADMIN_TOKEN>"}))
+                return
+            cfg = load_checkout_config()
+            to_email = (d.get("to") or cfg["support_email"]).strip()
+            lang = "en" if d.get("lang") == "en" else "zh"
+            base = cfg["domain"].rstrip("/")
+            report_url = d.get("report_url") or f"{base}/report/ea3281f7ea981fe2"
+            checkout_url = cfg["cn_checkout_url"] if lang == "zh" else cfg["pro_checkout_url"]
+            res = EmailSequenceManager(DB_PATH).send_sequence_self_test(
+                to_email=to_email,
+                repo_name=d.get("repo") or "oriesmith152-ops/mcpguard",
+                report_url=report_url,
+                checkout_url=checkout_url,
+                deadline=cfg.get("early_bird_deadline", "72h-early-bird"),
+                lang=lang,
+            )
+            self._send(200 if res["ok"] else 502, json.dumps(res, ensure_ascii=False))
         elif p == "/api/utm-event":
             MCPGuardDB(DB_PATH).log_utm_event(
                 d.get("event", "custom"),
