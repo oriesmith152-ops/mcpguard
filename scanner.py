@@ -580,7 +580,9 @@ def scan_github_repo(repo_input, db=None):
             fetched_files.append(p)
             file_entries.append((p, txt[:25000]))
 
-    res = scan_files(f"github:{repo}", "GitHub MCP/Skill Repo", f"https://github.com/{repo}", file_entries, db=db)
+    # Public repo scans are stateless snapshots (normal git commits are NOT post-install Rug-Pulls;
+    # Rug-Pull baseline drift applies strictly to locally installed MCP servers/skills via CLI).
+    res = scan_files(f"github:{repo}", "GitHub MCP/Skill Repo", f"https://github.com/{repo}", file_entries, db=None)
     res["repo"] = repo
     res["stars"] = info.get("stargazers_count", 0)
     res["pushed_at"] = (info.get("pushed_at") or "")[:10]
