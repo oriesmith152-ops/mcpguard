@@ -127,128 +127,481 @@ INDEX_HTML = r"""<!doctype html>
 <meta name="twitter:description" content="Audit third-party MCP servers &amp; AI skills for tool poisoning, credential theft, silent Rug-Pull drift, and Schema Token Tax. 100% local CLI." />
 <meta name="twitter:image" content="https://mcpguard-production-1e3e7264.up.railway.app/og-en.png" />
 <style>
-  :root { --bg:#070c1a; --card:#10182f; --card2:#0b1224; --border:#23325c; --text:#eef2ff; --muted:#94a3b8; --cyan:#38bdf8; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --violet:#8b5cf6; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif; background:radial-gradient(circle at 80% 0%,#1e1b4b,#070c1a 52%); color:var(--text); }
-  .wrap { max-width:1160px; margin:0 auto; padding:24px 20px 80px; }
-  nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:24px; }
-  .logo { display:flex; align-items:center; gap:10px; font-weight:800; font-size:20px; }
-  .tag { background:rgba(56,189,248,.16); color:var(--cyan); font-size:11px; padding:3px 9px; border-radius:999px; font-weight:700; }
-  .hero { background:linear-gradient(135deg,rgba(30,41,89,.86),rgba(15,23,42,.94)); border:1px solid #2c3f75; border-radius:20px; padding:30px; margin-bottom:18px; }
-  .eyebrow { color:var(--cyan); font-size:12.5px; font-weight:700; letter-spacing:0.3px; margin-bottom:8px; }
-  .hero h1 { margin:0 0 12px; font-size:34px; line-height:1.18; letter-spacing:-0.6px; }
-  .hero p { margin:0 0 18px; color:#cbd5e1; font-size:15px; max-width:860px; line-height:1.6; }
-  .bar { display:flex; gap:10px; flex-wrap:wrap; }
-  input[type=text], input[type=email], textarea { background:#060a16; color:var(--text); border:1px solid var(--border); border-radius:11px; padding:11px 14px; font-size:14px; flex:1; min-width:240px; }
-  textarea { width:100%; min-height:90px; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
-  .btn { background:linear-gradient(135deg,#0284c7,#2563eb); color:#fff; border:none; border-radius:11px; padding:11px 18px; font-weight:700; cursor:pointer; font-size:13.5px; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
-  .btn:hover { filter:brightness(1.12); }
-  .btn-pro { background:linear-gradient(135deg,#7c3aed,#db2777); }
-  .btn-ghost { background:#142040; border:1px solid var(--border); }
-  .proof-bar { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; margin:16px 0 6px; }
-  .proof-item { background:#091024; border:1px solid #1e2d55; border-radius:12px; padding:12px 14px; font-size:13px; font-weight:700; color:#e2e8f0; }
-  .proof-note { font-size:12px; color:var(--muted); margin-bottom:18px; line-height:1.5; }
-  .panel { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:22px; margin-bottom:18px; }
-  .panel h2 { margin:0 0 10px; font-size:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid #1d2849; vertical-align:top; }
-  th { color:var(--muted); font-size:12px; }
-  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }
-  .PASS { background:rgba(34,197,94,.16); color:var(--green); }
-  .WARN { background:rgba(245,158,11,.18); color:var(--amber); }
-  .FAIL { background:rgba(239,68,68,.2); color:var(--red); }
-  .CRITICAL { background:rgba(239,68,68,.25); color:#fca5a5; }
-  .HIGH { background:rgba(245,158,11,.24); color:#fcd34d; }
-  .COST { background:rgba(245,158,11,.18); color:#fde68a; }
-  .INFO { background:rgba(56,189,248,.18); color:#7dd3fc; }
-  .gate-box { background:linear-gradient(135deg,rgba(124,58,237,.16),rgba(2,132,199,.14)); border:1px solid #4c1d95; border-radius:12px; padding:16px; margin-top:14px; }
-  .pricing { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
-  .tier { background:var(--card2); border:1px solid var(--border); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:10px; }
-  .tier.featured { border-color:#7c3aed; box-shadow:0 0 30px rgba(124,58,237,.18); }
-  .price { font-size:23px; font-weight:800; color:var(--cyan); }
-  ul { margin:0; padding-left:18px; color:#cbd5e1; font-size:13px; line-height:1.7; }
-  code { background:#060a16; padding:2px 6px; border-radius:6px; font-size:11.5px; color:#93c5fd; }
-  .badge-box { background:#060a16; border:1px dashed #334155; border-radius:10px; padding:12px; margin-top:12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
-  .faq { border-bottom:1px solid #1d2849; padding:12px 0; }
-  .faq:last-child { border-bottom:none; }
-  .faq h3 { margin:0 0 6px; font-size:14.5px; color:#e2e8f0; }
-  .faq p { margin:0; font-size:13px; color:var(--muted); line-height:1.6; }
+  :root {
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --glass: rgba(255, 255, 255, 0.70);
+    --glass-strong: rgba(255, 255, 255, 0.84);
+    --glass-border: rgba(255, 255, 255, 0.90);
+    --hairline: #e5e5ea;
+    --text: #1d1d1f;
+    --muted: #86868b;
+    --blue: #0066cc;
+    --blue-hover: #0055b3;
+    --r-sm: 12px;
+    --r-md: 20px;
+    --r-lg: 28px;
+    --r-pill: 999px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --shadow-glass: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(29, 29, 31, 0.04), 0 16px 40px rgba(29, 29, 31, 0.06), 0 2px 8px rgba(29, 29, 31, 0.03);
+    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 24px 56px rgba(29, 29, 31, 0.09), 0 4px 12px rgba(29, 29, 31, 0.04);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  .ambient {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(62% 48% at 18% 8%, rgba(204, 224, 248, 0.56), transparent 68%),
+      radial-gradient(54% 46% at 84% 14%, rgba(216, 226, 244, 0.52), transparent 66%),
+      radial-gradient(56% 52% at 50% 82%, rgba(226, 232, 240, 0.48), transparent 70%),
+      linear-gradient(180deg, #ffffff 0%, #f5f5f7 44%, #f5f5f7 100%);
+    animation: ambientBreath 20s ease-in-out infinite alternate;
+  }
+  @keyframes ambientBreath {
+    0% { transform: scale(1) translate3d(0, 0, 0); }
+    100% { transform: scale(1.03) translate3d(0, -10px, 0); }
+  }
+  @keyframes glassRise {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .nav-shell {
+    position: sticky;
+    top: 16px;
+    z-index: 40;
+    max-width: 1080px;
+    margin: 16px auto 0;
+    padding: 0 24px;
+  }
+  nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 20px;
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--r-pill);
+    box-shadow: var(--shadow-glass);
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .tag {
+    background: rgba(29, 29, 31, 0.06);
+    color: var(--muted);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: var(--r-pill);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px 96px; }
+  .screen {
+    padding: 72px 0;
+    animation: glassRise 0.7s var(--ease) both;
+  }
+  .screen + .screen { border-top: 1px solid var(--hairline); }
+  .screen-head {
+    text-align: center;
+    max-width: 760px;
+    margin: 0 auto 40px;
+  }
+  .eyebrow {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+    margin-bottom: 12px;
+  }
+  .hero-screen {
+    padding: 80px 0 72px;
+    text-align: center;
+  }
+  .hero-screen h1 {
+    margin: 0 auto 16px;
+    max-width: 860px;
+    font-size: clamp(36px, 5.2vw, 56px);
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.036em;
+    color: var(--text);
+  }
+  .hero-sub {
+    margin: 0 auto 40px;
+    max-width: 680px;
+    font-size: 18px;
+    line-height: 1.56;
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .screen-head h2 {
+    margin: 0 0 12px;
+    font-size: clamp(28px, 3.8vw, 40px);
+    font-weight: 700;
+    line-height: 1.14;
+    letter-spacing: -0.03em;
+    color: var(--text);
+  }
+  .screen-head p {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.56;
+    color: var(--muted);
+  }
+  .glass-card {
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--r-lg);
+    padding: 32px;
+    box-shadow: var(--shadow-glass);
+    transition: transform 0.36s var(--ease), box-shadow 0.36s var(--ease), background 0.28s ease;
+  }
+  .hero-dock {
+    max-width: 860px;
+    margin: 0 auto;
+    text-align: left;
+  }
+  .bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  input[type=text], input[type=email], textarea {
+    background: rgba(255, 255, 255, 0.86);
+    color: var(--text);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-sm);
+    padding: 12px 16px;
+    font-size: 15px;
+    flex: 1;
+    min-width: 240px;
+    outline: none;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+  }
+  input[type=text]:focus, input[type=email]:focus, textarea:focus {
+    border-color: var(--blue);
+    background: #ffffff;
+    box-shadow: 0 0 0 4px rgba(0, 102, 204, 0.12);
+  }
+  .btn {
+    background: var(--blue);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: var(--r-pill);
+    padding: 11px 20px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1.2;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 16px rgba(0, 102, 204, 0.20);
+    transition: transform 0.34s var(--ease), background 0.24s ease, box-shadow 0.34s var(--ease);
+  }
+  .btn:hover {
+    background: var(--blue-hover);
+    transform: translateY(-1px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 10px 22px rgba(0, 102, 204, 0.26);
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn-pro { background: var(--blue); color: #ffffff; }
+  .btn-ghost {
+    background: rgba(255, 255, 255, 0.76);
+    color: var(--text);
+    border: 1px solid rgba(29, 29, 31, 0.10);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 2px 8px rgba(29, 29, 31, 0.04);
+  }
+  .btn-ghost:hover {
+    background: rgba(255, 255, 255, 0.96);
+    color: var(--blue);
+    box-shadow: inset 0 1px 0 #ffffff, 0 8px 20px rgba(29, 29, 31, 0.07);
+  }
+  .nav-link {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 8px 12px;
+    border-radius: var(--r-pill);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.22s ease, color 0.22s ease;
+  }
+  .nav-link:hover { background: rgba(29, 29, 31, 0.05); color: var(--blue); }
+  .cli-box {
+    margin-top: 20px;
+    background: rgba(245, 245, 247, 0.76);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    padding: 16px 20px;
+  }
+  .proof-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin: 0 auto 16px;
+  }
+  @media (max-width: 860px) { .proof-bar { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .proof-bar { grid-template-columns: 1fr; } }
+  .proof-item {
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--r-md);
+    padding: 24px 20px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--text);
+    box-shadow: var(--shadow-glass);
+    transition: transform 0.36s var(--ease), box-shadow 0.36s var(--ease);
+  }
+  .proof-item:hover { transform: translateY(-2px); box-shadow: var(--shadow-float); }
+  .proof-note {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.65;
+    text-align: center;
+    max-width: 820px;
+    margin: 0 auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 14px 12px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+  th { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+  tbody tr:last-child td { border-bottom: none; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: var(--r-pill);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    border: none;
+  }
+  .PASS { background: rgba(52, 199, 89, 0.14); color: #1b7f37; }
+  .WARN, .HIGH, .COST { background: rgba(29, 29, 31, 0.08); color: #3a3a3c; }
+  .FAIL, .CRITICAL { background: rgba(255, 59, 48, 0.12); color: #c81e1e; }
+  .INFO { background: rgba(29, 29, 31, 0.06); color: #515154; }
+  .gate-box {
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    padding: 20px;
+    margin-top: 16px;
+  }
+  .pricing {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    align-items: stretch;
+  }
+  @media (max-width: 860px) { .pricing { grid-template-columns: 1fr; } }
+  .tier {
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--r-lg);
+    padding: 28px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: var(--shadow-glass);
+    transition: transform 0.36s var(--ease), box-shadow 0.36s var(--ease);
+  }
+  .tier:hover { transform: translateY(-3px); box-shadow: var(--shadow-float); }
+  .tier.featured {
+    background: var(--glass-strong);
+    box-shadow: inset 0 1px 0 #ffffff, 0 24px 56px rgba(0, 102, 204, 0.10), 0 4px 12px rgba(29, 29, 31, 0.04);
+  }
+  .tier h3 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .price { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; color: var(--text); }
+  ul { margin: 4px 0 8px; padding-left: 18px; color: #424245; font-size: 14px; line-height: 1.7; flex: 1; }
+  code {
+    background: rgba(29, 29, 31, 0.06);
+    padding: 3px 8px;
+    border-radius: 8px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .badge-box {
+    background: rgba(245, 245, 247, 0.8);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-sm);
+    padding: 12px 16px;
+    margin-top: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .manual-card {
+    margin-top: 24px;
+    background: var(--glass-strong);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--r-lg);
+    padding: 24px 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+    box-shadow: var(--shadow-glass);
+  }
+  .faq { border-bottom: 1px solid var(--hairline); padding: 20px 0; }
+  .faq:last-child { border-bottom: none; }
+  .faq h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: var(--text); letter-spacing: -0.015em; }
+  .faq p { margin: 0; font-size: 14.5px; color: var(--muted); line-height: 1.65; }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .btn:hover, .nav-link:hover { text-decoration: none; }
+  footer {
+    margin-top: 40px;
+    padding-top: 24px;
+    border-top: 1px solid var(--hairline);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .sub-meta { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  @media (prefers-reduced-motion: reduce) {
+    .ambient, .screen { animation: none; }
+    .btn, .tier, .proof-item, .glass-card { transition: none; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="ambient" aria-hidden="true"></div>
+<div class="nav-shell">
   <nav>
-    <div class="logo">🛡️ MCPGuard <span class="tag">v2.2</span> <span class="tag" id="tierBadge" style="background:rgba(139,92,246,.2);color:#c4b5fd">FREE</span></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">切换中文 / EN</button>
-      <a class="btn btn-ghost" href="/token-check">Token 账单体检</a>
-      <a class="btn btn-ghost" href="/tools">实测工具</a>
-      <a class="btn btn-ghost" href="/limitations" target="_blank">KNOWN_LIMITATIONS.md</a>
-      <a class="btn btn-ghost" id="ghLink" href="#" target="_blank">GitHub</a>
-      <a class="btn btn-pro" href="#pricing" data-i18n="navPro">Get Pro ($29)</a>
+    <div class="logo">MCPGuard <span class="tag">v2.3</span> <span class="tag" id="tierBadge">FREE</span></div>
+    <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+      <button class="nav-link" onclick="toggleLang()" id="langBtn">切换中文 / EN</button>
+      <a class="nav-link" href="/token-check">Token 账单体检</a>
+      <a class="nav-link" href="/tools">实测工具</a>
+      <a class="nav-link" href="/limitations" target="_blank">Known Limitations</a>
+      <a class="nav-link" id="ghLink" href="#" target="_blank">GitHub</a>
+      <a class="btn btn-pro" href="#pricing" data-i18n="navPro" style="padding:8px 16px;font-size:13px">Get Pro ($29)</a>
     </div>
   </nav>
+</div>
 
-  <section class="hero">
+<div class="wrap">
+  <section class="hero-screen">
     <div class="eyebrow" data-i18n="eyebrow">For Claude Code, Cursor, Codex and Antigravity power users</div>
     <h1 data-i18n="h1">Know what your MCP servers can do—before your agent does.</h1>
-    <p data-i18n="sub">MCPGuard audits third-party MCP servers and AI skills for prompt injection, credential theft patterns, unsafe remote execution, silent post-install changes, and the hidden token cost of oversized tool schemas.</p>
-    <div class="bar">
-      <input type="text" id="repoInput" placeholder="https://github.com/owner/mcp-server" />
-      <button class="btn" onclick="scanRepo()" data-i18n="scanBtn">Scan this repo</button>
-      <button class="btn btn-ghost" onclick="rescan()" data-i18n="localBtn">Scan local machine</button>
-    </div>
-    <div style="margin-top:10px;font-size:12px;color:var(--muted)" data-i18n="inputNote">Free summary. No installation. The online checker only reads the public repository you submit. For local configs and private code, use the open-source CLI—scans stay on your machine.</div>
-    <div style="margin-top:14px;background:#080e1f;border:1px solid #1e2d55;border-radius:12px;padding:12px 14px">
-      <div style="font-size:12px;font-weight:700;color:#7dd3fc;margin-bottom:8px" data-i18n="cliTitle">⚡ One-line local scan (zero clone · 100% local, zero upload)</div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <code id="installCmdBox" style="flex:1;min-width:260px;padding:8px 10px;font-size:12.5px;border:1px solid #23325c">npx github:oriesmith152-ops/mcpguard scan</code>
-        <button class="btn btn-ghost" id="copyInstallBtn" onclick="copyInstallCmd()" data-i18n="copyBtn">Copy command</button>
+    <p class="hero-sub" data-i18n="sub">MCPGuard audits third-party MCP servers and AI skills for prompt injection, credential theft patterns, unsafe remote execution, silent post-install changes, and the hidden token cost of oversized tool schemas.</p>
+
+    <div class="glass-card hero-dock">
+      <div class="bar">
+        <input type="text" id="repoInput" placeholder="https://github.com/owner/mcp-server" />
+        <button class="btn" onclick="scanRepo()" data-i18n="scanBtn">Scan this repo</button>
+        <button class="btn btn-ghost" onclick="rescan()" data-i18n="localBtn">Scan local machine</button>
       </div>
-      <div style="margin-top:7px;font-size:11.5px;color:var(--muted);line-height:1.6">
-        <span data-i18n="cliAltPrefix">Python (uvx, zero clone):</span> <code id="uvxCmdBox">uvx --from git+https://github.com/oriesmith152-ops/mcpguard mcpguard scan</code> ·
-        <span data-i18n="cliClonePrefix">Or clone:</span> <code>git clone https://github.com/oriesmith152-ops/mcpguard.git &amp;&amp; cd mcpguard &amp;&amp; python3 cli.py scan</code>
+      <div class="sub-meta" style="margin-top:12px" data-i18n="inputNote">Free summary. No installation. The online checker only reads the public repository you submit. For local configs and private code, use the open-source CLI—scans stay on your machine.</div>
+      <div class="cli-box">
+        <div style="font-size:12.5px;font-weight:600;color:var(--text);margin-bottom:8px" data-i18n="cliTitle">One-line local scan (zero clone · 100% local, zero upload)</div>
+        <div class="bar">
+          <code id="installCmdBox" style="flex:1;min-width:260px;padding:10px 12px;font-size:12.5px;background:#ffffff;border:1px solid var(--hairline)">npx github:oriesmith152-ops/mcpguard scan</code>
+          <button class="btn btn-ghost" id="copyInstallBtn" onclick="copyInstallCmd()" data-i18n="copyBtn">Copy command</button>
+        </div>
+        <div class="sub-meta" style="margin-top:8px">
+          <span data-i18n="cliAltPrefix">Python (uvx, zero clone):</span> <code id="uvxCmdBox">uvx --from git+https://github.com/oriesmith152-ops/mcpguard mcpguard scan</code> ·
+          <span data-i18n="cliClonePrefix">Or clone:</span> <code>git clone https://github.com/oriesmith152-ops/mcpguard.git &amp;&amp; cd mcpguard &amp;&amp; python3 cli.py scan</code>
+        </div>
       </div>
+      <div id="repoResult" style="margin-top:16px"></div>
     </div>
-    <div id="repoResult" style="margin-top:14px"></div>
   </section>
 
-  <div class="proof-bar">
-    <div class="proof-item" data-i18n="p1">42 local MCP/config/skill targets scanned in 0.12s</div>
-    <div class="proof-item" data-i18n="p2">44,022 schema tokens found on one development machine</div>
-    <div class="proof-item" data-i18n="p3">10 legitimate capabilities disclosed</div>
-    <div class="proof-item" data-i18n="p4">1 unpinned remote dependency flagged · 0 false FAILs</div>
-  </div>
-  <div class="proof-note" data-i18n="pNote">Measured on one heavily configured development machine. If all 44,022 schema tokens were loaded for 2,500 agent turns, that would be roughly 110 million tokens of schema overhead before the model does any useful work. Your setup will differ—measure it.</div>
+  <section class="screen">
+    <div class="screen-head">
+      <div class="eyebrow">Measured Reality</div>
+      <h2>Real local telemetry. Zero guesswork.</h2>
+      <p data-i18n="pNote">Measured on one heavily configured development machine. If all 44,022 schema tokens were loaded for 2,500 agent turns, that would be roughly 110 million tokens of schema overhead before the model does any useful work. Your setup will differ—measure it.</p>
+    </div>
+    <div class="proof-bar">
+      <div class="proof-item" data-i18n="p1">42 local MCP/config/skill targets scanned in 0.12s</div>
+      <div class="proof-item" data-i18n="p2">44,022 schema tokens found on one development machine</div>
+      <div class="proof-item" data-i18n="p3">10 legitimate capabilities disclosed</div>
+      <div class="proof-item" data-i18n="p4">1 unpinned remote dependency flagged · 0 false FAILs</div>
+    </div>
+  </section>
 
-  <div class="panel">
-    <h2 data-i18n="layerTitle">Not every powerful tool is malicious. MCPGuard knows the difference.</h2>
-    <table>
-      <thead><tr><th style="width:20%">Layer</th><th>What it means</th><th style="width:28%">Effect on score</th></tr></thead>
-      <tbody>
-        <tr><td><span class="pill FAIL">Security</span></td><td data-i18n="lSec">Tool poisoning, indirect prompt injection, credential access, curl | sh, hidden Unicode, unpinned npx -y / uvx, and silent content drift after installation</td><td data-i18n="lSecEff">Affects the security score</td></tr>
-        <tr><td><span class="pill INFO">Capability</span></td><td data-i18n="lCap">Legitimate shell, clipboard, filesystem, and network permissions, shown with matched line numbers</td><td data-i18n="lCapEff">Disclosed, never treated as a FAIL by itself</td></tr>
-        <tr><td><span class="pill COST">Cost (Token Tax)</span></td><td data-i18n="lCost">The context tokens consumed by each MCP schema on every relevant agent turn</td><td data-i18n="lCostEff">Shown separately so you can remove bloated tools</td></tr>
-      </tbody>
-    </table>
-    <p style="margin:12px 0 0;font-size:13px;color:var(--muted)" data-i18n="layerFoot">A shell tool is not automatically a backdoor. A filesystem tool is not automatically ransomware. MCPGuard separates real attack patterns from powerful-but-legitimate capabilities, so you can make an informed decision instead of chasing false alarms.</p>
-  </div>
+  <section class="screen">
+    <div class="screen-head">
+      <div class="eyebrow">Three-Layer Audit</div>
+      <h2 data-i18n="layerTitle">Not every powerful tool is malicious. MCPGuard knows the difference.</h2>
+      <p data-i18n="layerFoot">A shell tool is not automatically a backdoor. A filesystem tool is not automatically ransomware. MCPGuard separates real attack patterns from powerful-but-legitimate capabilities, so you can make an informed decision instead of chasing false alarms.</p>
+    </div>
+    <div class="glass-card" style="overflow-x:auto">
+      <table>
+        <thead><tr><th style="width:20%">Layer</th><th>What it means</th><th style="width:28%">Effect on score</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pill FAIL">Security</span></td><td data-i18n="lSec">Tool poisoning, indirect prompt injection, credential access, curl | sh, hidden Unicode, unpinned npx -y / uvx, and silent content drift after installation</td><td data-i18n="lSecEff">Affects the security score</td></tr>
+          <tr><td><span class="pill INFO">Capability</span></td><td data-i18n="lCap">Legitimate shell, clipboard, filesystem, and network permissions, shown with matched line numbers</td><td data-i18n="lCapEff">Disclosed, never treated as a FAIL by itself</td></tr>
+          <tr><td><span class="pill COST">Cost (Token Tax)</span></td><td data-i18n="lCost">The context tokens consumed by each MCP schema on every relevant agent turn</td><td data-i18n="lCostEff">Shown separately so you can remove bloated tools</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 
-  <div class="panel">
-    <h2 data-i18n="rugTitle">The version you reviewed may not be the version your agent runs tomorrow.</h2>
-    <p style="margin:0;font-size:13.5px;color:#cbd5e1;line-height:1.6" data-i18n="rugBody">MCPGuard Pro creates a local SQLite baseline for installed MCP servers and skills. If their content silently changes after installation, you get an alert before trusting the new version.</p>
-  </div>
+  <section class="screen">
+    <div class="screen-head">
+      <div class="eyebrow">Rug-Pull Baseline Protection</div>
+      <h2 data-i18n="rugTitle">The version you reviewed may not be the version your agent runs tomorrow.</h2>
+      <p data-i18n="rugBody">MCPGuard Pro creates a local SQLite baseline for installed MCP servers and skills. If their content silently changes after installation, you get an alert before trusting the new version.</p>
+    </div>
+    <div class="glass-card" style="overflow-x:auto">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+        <strong style="font-size:16px;letter-spacing:-0.015em" data-i18n="localTitle">Live Local Machine 3-Layer Audit</strong>
+        <span id="scanTime" class="sub-meta"></span>
+      </div>
+      <table>
+        <thead><tr><th style="width:22%">Target</th><th style="width:12%">Safety</th><th style="width:12%">Token Tax</th><th style="width:27%">Security</th><th>Capability &amp; Cost</th></tr></thead>
+        <tbody id="targetRows"></tbody>
+      </table>
+    </div>
+  </section>
 
-  <div class="panel">
-    <h2>📋 <span data-i18n="localTitle">Live Local Machine 3-Layer Audit</span> <span id="scanTime" style="font-size:12px;color:var(--muted)"></span></h2>
-    <table>
-      <thead><tr><th style="width:22%">Target</th><th style="width:12%">Safety</th><th style="width:12%">Token Tax</th><th style="width:27%">🔴 Security</th><th>🔵 Capability &amp; 🟡 Cost</th></tr></thead>
-      <tbody id="targetRows"></tbody>
-    </table>
-  </div>
-
-  <div class="panel" id="pricing">
-    <h2 data-i18n="priceTitle">Pricing — Local Buyout for Indie Devs, Subscription for Team Governance</h2>
+  <section class="screen" id="pricing">
+    <div class="screen-head">
+      <div class="eyebrow">Transparent Pricing</div>
+      <h2 data-i18n="priceTitle">Pricing — Local Buyout for Indie Devs, Subscription for Team Governance</h2>
+      <p>Local scanning stays one-time. Ongoing team rules and CI governance stay sustainable.</p>
+    </div>
     <div class="pricing">
       <div class="tier">
         <h3>Free</h3>
@@ -264,7 +617,7 @@ INDEX_HTML = r"""<!doctype html>
       <div class="tier featured">
         <h3>Pro <span class="tag">72H EARLY BIRD</span></h3>
         <div class="price" id="proPrice">$29 early bird, then $39 one-time</div>
-        <div id="cnProPrice" style="font-size:13px;color:#cbd5e1;font-weight:700">国内 72 小时早鸟价 ¥99（正式价 ¥149 买断）</div>
+        <div id="cnProPrice" style="font-size:13.5px;color:var(--muted);font-weight:600">国内 72 小时早鸟价 ¥99（正式价 ¥149 买断）</div>
         <ul>
           <li>Everything in Free + Cross-agent batch scanning</li>
           <li>Persistent SQLite <strong>Rug-Pull baseline alerts</strong></li>
@@ -286,44 +639,55 @@ INDEX_HTML = r"""<!doctype html>
         <a class="btn" id="teamBuyBtn" href="#" target="_blank" onclick="trackCheckout('team')">Request Team access →</a>
       </div>
     </div>
-    <div id="manualAuditCard" style="margin-top:14px;background:linear-gradient(135deg,rgba(14,165,233,.14),rgba(124,58,237,.14));border:1px solid #38bdf8;border-radius:14px;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px">
+
+    <div id="manualAuditCard" class="manual-card">
       <div style="flex:1;min-width:260px">
-        <div style="font-size:15px;font-weight:800;color:#eef2ff">🔎 人工审计 ¥299 快速档 <span class="tag" style="margin-left:6px">48H FAST TRACK</span></div>
-        <div style="font-size:13px;color:#cbd5e1;margin-top:6px;line-height:1.6">
-          适合装了 5+ 个第三方 MCP Server / Skill、想在 48 小时内拿到<strong>人工逐行安全复核 + 权限收紧建议 + Schema Token 瘦身清单</strong>的开发者或小团队。仅审计你指定的公开仓库或脱敏配置（绝不要求上传本地私钥与生产代码；提供逐行证据而非“绝对安全”认证）。
+        <div style="font-size:17px;font-weight:700;letter-spacing:-0.02em;color:var(--text)">人工审计 ¥299 快速档 <span class="tag" style="margin-left:8px">48H FAST TRACK</span></div>
+        <div style="font-size:14px;color:var(--muted);margin-top:8px;line-height:1.6">
+          适合装了 5+ 个第三方 MCP Server / Skill、想在 48 小时内拿到<strong style="color:var(--text)">人工逐行安全复核 + 权限收紧建议 + Schema Token 瘦身清单</strong>的开发者或小团队。仅审计你指定的公开仓库或脱敏配置（绝不要求上传本地私钥与生产代码；提供逐行证据而非“绝对安全”认证）。
         </div>
       </div>
-      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
-        <div style="font-size:22px;font-weight:800;color:#38bdf8">¥299 <span style="font-size:12px;color:#94a3b8;font-weight:600">/ 次</span></div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
+        <div style="font-size:24px;font-weight:700;letter-spacing:-0.025em;color:var(--text)">¥299 <span style="font-size:13px;color:var(--muted);font-weight:500">/ 次</span></div>
         <a class="btn btn-pro" id="manualAuditBtn" href="https://afdian.com/item/af2b4d3e02a311f2af92525400c8052f" target="_blank" onclick="trackCheckout('manual_audit_299')">预约人工审计 ¥299 快速档 →</a>
       </div>
     </div>
-    <div style="margin-top:14px;background:#080e1f;border:1px solid #1e2d55;border-radius:10px;padding:12px 14px;font-size:12.5px;color:#cbd5e1;line-height:1.6">
-      <strong>Digital Delivery &amp; Activation:</strong> MCPGuard Pro is a one-time digital license ($29 early bird, then $39 one-time). After checkout via Dodo Payments, your offline-verifiable Ed25519 license key (<code>MCPG-PRO-...</code>, containing zero personal data) is delivered immediately by email and on the order confirmation page. Activate offline with <code>mcpguard license --activate &lt;KEY&gt;</code>. Backed by our <a href="/refund" style="color:#93c5fd">7-Day Full Refund Policy</a> · Support: <a href="mailto:oriesmith152@gmail.com" style="color:#93c5fd">oriesmith152@gmail.com</a>.
-    </div>
-    <div style="margin-top:10px;font-size:12px;color:var(--muted)">Badge policy: Add a dated MCPGuard scan badge to your README. It links to the underlying report—it is not a "certified safe" claim.</div>
-    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <input type="text" id="licInput" placeholder="Paste your MCPG-PRO-... license key to activate" style="max-width:440px" />
-      <button class="btn btn-pro" onclick="activateLic()">Activate License</button>
-      <span id="licMsg" style="font-size:13px;color:var(--green)"></span>
-    </div>
-  </div>
 
-  <div class="panel">
-    <h2 data-i18n="faqTitle">FAQ (Honest Engineering Answers)</h2>
-    <div id="faqList"></div>
-  </div>
+    <div class="glass-card" style="margin-top:20px;padding:24px">
+      <div style="font-size:13.5px;color:#424245;line-height:1.65">
+        <strong style="color:var(--text)">Digital Delivery &amp; Activation:</strong> MCPGuard Pro is a one-time digital license ($29 early bird, then $39 one-time). After checkout via Dodo Payments, your offline-verifiable Ed25519 license key (<code>MCPG-PRO-...</code>, containing zero personal data) is delivered immediately by email and on the order confirmation page. Activate offline with <code>mcpguard license --activate &lt;KEY&gt;</code>. Backed by our <a href="/refund">7-Day Full Refund Policy</a> · Support: <a href="mailto:oriesmith152@gmail.com">oriesmith152@gmail.com</a>.
+      </div>
+      <div class="sub-meta" style="margin-top:8px">Badge policy: Add a dated MCPGuard scan badge to your README. It links to the underlying report—it is not a "certified safe" claim.</div>
+      <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--hairline);display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <input type="text" id="licInput" placeholder="Paste your MCPG-PRO-... license key to activate" style="max-width:440px" />
+        <button class="btn btn-pro" onclick="activateLic()">Activate License</button>
+        <span id="licMsg" style="font-size:13px;color:#1b7f37;font-weight:600"></span>
+      </div>
+    </div>
+  </section>
 
-  <footer style="margin-top:24px;padding-top:16px;border-top:1px solid #1d2849;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--muted)">
-    <div>🛡️ MCPGuard · Audit the tools your agent trusts.</div>
+  <section class="screen">
+    <div class="screen-head">
+      <div class="eyebrow">Questions &amp; Boundaries</div>
+      <h2 data-i18n="faqTitle">FAQ (Honest Engineering Answers)</h2>
+      <p>Clear trade-offs and explicit limits, documented openly.</p>
+    </div>
+    <div class="glass-card">
+      <div id="faqList"></div>
+    </div>
+  </section>
+
+  <footer>
+    <div>MCPGuard · Audit the tools your agent trusts.</div>
     <div style="display:flex;gap:16px;flex-wrap:wrap">
-      <a href="/token-check" style="color:#93c5fd">Token 账单体检</a>
-      <a href="/tools" style="color:#93c5fd">实测工具</a>
-      <a href="/privacy" style="color:#93c5fd">Privacy Policy</a>
-      <a href="/terms" style="color:#93c5fd">Terms of Service</a>
-      <a href="/refund" style="color:#93c5fd">7-Day Refund Policy</a>
-      <a href="/limitations" style="color:#93c5fd">Known Limitations</a>
-      <a id="supportLink" href="mailto:oriesmith152@gmail.com" style="color:#93c5fd">Support: <span id="supportEmailTxt">oriesmith152@gmail.com</span></a>
+      <a href="/token-check">Token 账单体检</a>
+      <a href="/tools">实测工具</a>
+      <a href="/ai-check">AI 小白体检</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/refund">7-Day Refund Policy</a>
+      <a href="/limitations">Known Limitations</a>
+      <a id="supportLink" href="mailto:oriesmith152@gmail.com">Support: <span id="supportEmailTxt">oriesmith152@gmail.com</span></a>
     </div>
   </footer>
 </div>
@@ -432,8 +796,8 @@ function render(r) {
       <td><strong>${t.id}</strong><br><code style="font-size:10px">${t.kind} · ${t.sha256}</code></td>
       <td><span class="pill ${t.grade}">${t.grade}</span> <strong>${t.safety_score}/100</strong></td>
       <td><strong>${t.token_tax.toLocaleString()}</strong> tok</td>
-      <td>${t.security_findings.length ? t.security_findings.map(f => `<div style="margin:3px 0;font-size:12px"><span class="pill ${f.severity}">${f.severity}</span> L${f.line}: ${f.message}</div>`).join('') : '<span style="color:var(--green)">✅ Clean</span>'}</td>
-      <td>${[...t.cost_notes, ...t.capability_notes].map(f => `<div style="margin:3px 0;font-size:11.5px;color:#cbd5e1"><span class="pill ${f.severity}">${f.severity}</span> ${f.message}</div>`).join('') || '<span style="color:var(--muted)">—</span>'}</td>
+      <td>${t.security_findings.length ? t.security_findings.map(f => `<div style="margin:4px 0;font-size:12.5px"><span class="pill ${f.severity}">${f.severity}</span> L${f.line}: ${f.message}</div>`).join('') : '<span style="color:#1b7f37;font-weight:600">Clean</span>'}</td>
+      <td>${[...t.cost_notes, ...t.capability_notes].map(f => `<div style="margin:4px 0;font-size:12px;color:#515154"><span class="pill ${f.severity}">${f.severity}</span> ${f.message}</div>`).join('') || '<span style="color:var(--muted)">—</span>'}</td>
     </tr>
   `).join('');
 }
@@ -441,16 +805,16 @@ async function scanRepo() {
   const v = document.getElementById('repoInput').value.trim();
   if (!v) return;
   const box = document.getElementById('repoResult');
-  box.innerHTML = '<div style="color:var(--cyan)">⏳ Auditing public repository across Security, Capability &amp; Cost layers...</div>';
+  box.innerHTML = '<div style="color:var(--blue);font-weight:600">Auditing public repository across Security, Capability &amp; Cost layers...</div>';
   const d = await (await fetch('/api/scan-repo', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({repo:v, utm_source:UTM})})).json();
-  if (d.error) { box.innerHTML = `<div style="color:var(--red)">❌ ${d.error}</div>`; return; }
+  if (d.error) { box.innerHTML = `<div style="color:#c81e1e;font-weight:600">${d.error}</div>`; return; }
   lastScannedRepo = d.repo;
   const isZh = lang === 'zh';
   box.innerHTML = `
-    <div style="background:#080e1f;border:1px solid #26396b;border-radius:12px;padding:16px">
+    <div style="background:rgba(255,255,255,0.82);border:1px solid var(--hairline);border-radius:16px;padding:20px">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <div><strong>${d.repo}</strong> ★${d.stars} · Audited ${d.scanned_files.length} files</div>
-        <div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
           <span class="pill ${d.grade}">${d.grade} · Safety ${d.safety_score}/100</span>
           <span class="pill COST">Schema Tax: ${d.schema_detected ? d.token_tax.toLocaleString() + ' tok' : 'N/A (0 schema)'}</span>
           ${d.doc_token_size ? `<span class="pill INFO">Docs: ${d.doc_token_size.toLocaleString()} tok</span>` : ''}
@@ -458,8 +822,8 @@ async function scanRepo() {
         </div>
       </div>
       <div class="gate-box" id="emailGate">
-        <div style="font-weight:700;margin-bottom:6px">${isZh ? '概要分已生成，解锁逐行完整报告。' : 'Your summary is ready. Unlock the line-by-line report.'}</div>
-        <div style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px">${isZh ? '查看每个命中文件与行号、判定理由、正常权限披露、每个工具的 Token 占用，以及应该优先修复什么。' : 'See every matched file and line, why it was flagged, which permissions are legitimate, how many tokens each tool schema consumes, and exactly what to fix first.'}</div>
+        <div style="font-weight:700;margin-bottom:6px;color:var(--text)">${isZh ? '概要分已生成，解锁逐行完整报告。' : 'Your summary is ready. Unlock the line-by-line report.'}</div>
+        <div style="font-size:13px;color:var(--muted);margin-bottom:12px">${isZh ? '查看每个命中文件与行号、判定理由、正常权限披露、每个工具的 Token 占用，以及应该优先修复什么。' : 'See every matched file and line, why it was flagged, which permissions are legitimate, how many tokens each tool schema consumes, and exactly what to fix first.'}</div>
         <div class="bar">
           <input type="email" id="leadEmail" placeholder="you@company.com" />
           <button class="btn btn-pro" onclick="unlockFullReport()">${isZh ? '发送完整报告' : 'Send my full report'}</button>
@@ -497,20 +861,21 @@ async function unlockFullReport() {
       <a class="btn btn-ghost" href="/report/${tok}/card/x.svg?download=1">${lang === 'zh' ? '下载 X 16:9 分享图' : 'Download 16:9 Card (X)'}</a>
     </div>` : '';
   document.getElementById('fullReportBox').innerHTML = `
-    <div style="color:var(--green);font-weight:700;margin-bottom:6px">✅ Full Line-by-Line Report Unlocked (files: ${(r.scanned_files || []).join(', ')})</div>
+    <div style="color:#1b7f37;font-weight:700;margin-bottom:8px">Full Line-by-Line Report Unlocked (files: ${(r.scanned_files || []).join(', ')})</div>
     ${shareLinks}
-    ${(r.findings || []).length ? r.findings.map(f => `<div style="margin:4px 0;font-size:12.5px"><span class="pill ${f.severity}">${f.layer}:${f.severity}</span> L${f.line} <strong>${f.rule}</strong> — ${f.message} <code>${f.evidence}</code></div>`).join('') : '<div style="color:var(--green)">✅ Zero security threats or warnings detected.</div>'}
+    ${(r.findings || []).length ? r.findings.map(f => `<div style="margin:6px 0;font-size:13px"><span class="pill ${f.severity}">${f.layer}:${f.severity}</span> L${f.line} <strong>${f.rule}</strong> — ${f.message} <code>${f.evidence}</code></div>`).join('') : '<div style="color:#1b7f37">Zero security threats or warnings detected.</div>'}
   `;
 }
 async function activateLic() {
   const k = document.getElementById('licInput').value.trim();
   const d = await (await fetch('/api/license/activate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key:k})})).json();
   if (d.valid) {
-    document.getElementById('licMsg').textContent = `✅ Activated ${d.tier} (${d.id})`;
-    document.getElementById('tierBadge').textContent = d.tier + ' ACTIVATED ✅';
+    document.getElementById('licMsg').style.color = '#1b7f37';
+    document.getElementById('licMsg').textContent = `Activated ${d.tier} (${d.id})`;
+    document.getElementById('tierBadge').textContent = d.tier + ' ACTIVATED';
   } else {
-    document.getElementById('licMsg').style.color = '#ef4444';
-    document.getElementById('licMsg').textContent = '❌ ' + (d.error || 'Invalid key');
+    document.getElementById('licMsg').style.color = '#c81e1e';
+    document.getElementById('licMsg').textContent = d.error || 'Invalid key';
   }
 }
 boot();
@@ -606,12 +971,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, render_tested_tools_html(load_checkout_config()), "text/html; charset=utf-8")
         elif p == "/limitations":
             txt = open(LIMITATIONS_PATH, encoding="utf-8").read() if os.path.isfile(LIMITATIONS_PATH) else "N/A"
-            self._send(200, f"<pre style='max-width:820px;margin:40px auto;font-family:monospace;white-space:pre-wrap;line-height:1.6'>{txt}</pre>", "text/html; charset=utf-8")
+            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Known Limitations — MCPGuard</title>
+<style>body{{margin:0;background:radial-gradient(60% 45% at 20% 0%,rgba(204,224,248,.45),transparent 70%),#f5f5f7;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif;line-height:1.65}}.wrap{{max-width:860px;margin:48px auto;padding:0 24px}}.card{{background:rgba(255,255,255,.76);backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);border:1px solid rgba(255,255,255,.9);border-radius:24px;padding:32px;box-shadow:inset 0 1px 0 #fff,0 16px 40px rgba(29,29,31,.06)}}pre{{margin:0;white-space:pre-wrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px;color:#1d1d1f}}a{{color:#0066cc;text-decoration:none}}</style></head><body><div class="wrap"><div class="card"><pre>{html.escape(txt)}</pre><p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e5ea;font-size:13px"><a href="/">← Back to MCPGuard</a></p></div></div></body></html>"""
+            self._send(200, body, "text/html; charset=utf-8")
         elif p == "/privacy":
             cfg = load_checkout_config()
             se = cfg["support_email"]
-            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Privacy Policy — MCPGuard</title>
-<style>body{{max-width:820px;margin:40px auto;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.7;padding:0 18px;color:#0f172a}}h1,h2{{color:#0f172a}}code{{background:#f1f5f9;padding:2px 6px;border-radius:4px}}a{{color:#2563eb}}</style></head><body>
+            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy Policy — MCPGuard</title>
+<style>body{{margin:0;background:radial-gradient(60% 45% at 20% 0%,rgba(204,224,248,.45),transparent 70%),#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif;line-height:1.7;color:#1d1d1f}}.wrap{{max-width:840px;margin:48px auto;padding:0 24px}}.card{{background:rgba(255,255,255,.76);backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);border:1px solid rgba(255,255,255,.9);border-radius:24px;padding:40px;box-shadow:inset 0 1px 0 #fff,0 16px 40px rgba(29,29,31,.06)}}h1{{margin-top:0;letter-spacing:-0.03em}}h2{{margin-top:28px;letter-spacing:-0.02em}}p{{color:#424245}}code{{background:rgba(29,29,31,.06);padding:2px 6px;border-radius:6px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}}hr{{border:none;border-top:1px solid #e5e5ea;margin:24px 0}}a{{color:#0066cc;text-decoration:none}}</style></head><body><div class="wrap"><div class="card">
 <h1>Privacy Policy / 隐私政策</h1>
 <p><em>Last updated: 2026-12-28 · Product: MCPGuard (<a href="/">https://mcpguard-production-1e3e7264.up.railway.app</a>)</em></p>
 <h2>1. Local CLI Scanning (Zero Upload)</h2>
@@ -626,13 +993,13 @@ class Handler(BaseHTTPRequestHandler):
 <p>To request deletion of your email or scan record, email <a href="mailto:{se}">{se}</a>.</p>
 <hr><p><strong>中文概要：</strong>本地 CLI 全程离线不上传代码与配置；在线体检仅读取你主动提交的公开 GitHub 仓库；邮箱仅用于发送完整报告、交付 License 与必要安全动态，绝不出售；Ed25519 License 内不含邮箱等个人隐私；删除数据或咨询请联系 <a href="mailto:{se}">{se}</a>。</p>
 <p><a href="/">← Back to MCPGuard</a> · <a href="/terms">Terms of Service</a> · <a href="/refund">Refund Policy</a> · <a href="/limitations">Known Limitations</a></p>
-</body></html>"""
+</div></div></body></html>"""
             self._send(200, body, "text/html; charset=utf-8")
         elif p == "/terms":
             cfg = load_checkout_config()
             se = cfg["support_email"]
-            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Terms of Service — MCPGuard</title>
-<style>body{{max-width:820px;margin:40px auto;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.7;padding:0 18px;color:#0f172a}}h1,h2{{color:#0f172a}}code{{background:#f1f5f9;padding:2px 6px;border-radius:4px}}a{{color:#2563eb}}</style></head><body>
+            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Terms of Service — MCPGuard</title>
+<style>body{{margin:0;background:radial-gradient(60% 45% at 20% 0%,rgba(204,224,248,.45),transparent 70%),#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif;line-height:1.7;color:#1d1d1f}}.wrap{{max-width:840px;margin:48px auto;padding:0 24px}}.card{{background:rgba(255,255,255,.76);backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);border:1px solid rgba(255,255,255,.9);border-radius:24px;padding:40px;box-shadow:inset 0 1px 0 #fff,0 16px 40px rgba(29,29,31,.06)}}h1{{margin-top:0;letter-spacing:-0.03em}}h2{{margin-top:28px;letter-spacing:-0.02em}}p,li{{color:#424245}}code{{background:rgba(29,29,31,.06);padding:2px 6px;border-radius:6px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}}hr{{border:none;border-top:1px solid #e5e5ea;margin:24px 0}}a{{color:#0066cc;text-decoration:none}}</style></head><body><div class="wrap"><div class="card">
 <h1>Terms of Service / 服务条款</h1>
 <p><em>Last updated: 2026-12-28 · Support: <a href="mailto:{se}">{se}</a></em></p>
 <h2>1. What MCPGuard Provides</h2>
@@ -650,13 +1017,13 @@ class Handler(BaseHTTPRequestHandler):
 <p>All Pro purchases are covered by our <a href="/refund">7-Day Full Refund Policy</a>. After a refund is completed, the associated license may be deactivated. Questions or legal notices: <a href="mailto:{se}">{se}</a>.</p>
 <hr><p><strong>中文概要：</strong>MCPGuard 为静态分析与配置审计工具，不提供“绝对安全”运行时担保（详见 <a href="/limitations">KNOWN_LIMITATIONS.md</a>）。海外收款与税务由 Dodo Payments 代理（$29 早鸟 / $39 正式价）；国内支持通过爱发电购买（72 小时早鸟价 ¥99 / 正式价 ¥149）。Pro 为个人一次性买断数字授权，交付离线 Ed25519 密钥；享 7 天全额退款，联系邮箱 <a href="mailto:{se}">{se}</a>。</p>
 <p><a href="/">← Back to MCPGuard</a> · <a href="/privacy">Privacy Policy</a> · <a href="/refund">Refund Policy</a> · <a href="/limitations">Known Limitations</a></p>
-</body></html>"""
+</div></div></body></html>"""
             self._send(200, body, "text/html; charset=utf-8")
         elif p == "/refund":
             cfg = load_checkout_config()
             se = cfg["support_email"]
-            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>7-Day Refund Policy — MCPGuard</title>
-<style>body{{max-width:820px;margin:40px auto;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.7;padding:0 18px;color:#0f172a}}h1,h2{{color:#0f172a}}a{{color:#2563eb}}</style></head><body>
+            body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>7-Day Refund Policy — MCPGuard</title>
+<style>body{{margin:0;background:radial-gradient(60% 45% at 20% 0%,rgba(204,224,248,.45),transparent 70%),#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif;line-height:1.7;color:#1d1d1f}}.wrap{{max-width:840px;margin:48px auto;padding:0 24px}}.card{{background:rgba(255,255,255,.76);backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);border:1px solid rgba(255,255,255,.9);border-radius:24px;padding:40px;box-shadow:inset 0 1px 0 #fff,0 16px 40px rgba(29,29,31,.06)}}h1{{margin-top:0;letter-spacing:-0.03em}}h2{{margin-top:28px;letter-spacing:-0.02em}}p{{color:#424245}}a{{color:#0066cc;text-decoration:none}}</style></head><body><div class="wrap"><div class="card">
 <h1>7-Day Full Refund Policy / 7 天无理由全额退款政策</h1>
 <p><em>Last updated: 2026-12-28 · Support Email: <a href="mailto:{se}">{se}</a></em></p>
 <h2>English</h2>
@@ -665,7 +1032,7 @@ class Handler(BaseHTTPRequestHandler):
 <h2>中文说明</h2>
 <p>购买后 <strong>7 天内</strong>，如果 MCPGuard Pro 不符合你的工作流，发送你的订单邮箱或订单号至 <a href="mailto:{se}">{se}</a> 即可申请<strong>原路全额退款</strong>，无需详细说明理由。退款完成后对应授权可能被停用，请停止使用 Pro 功能。本政策不影响适用法律法规赋予你的退款权利。</p>
 <p><a href="/">← Back to MCPGuard</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> · <a href="/limitations">Known Limitations</a></p>
-</body></html>"""
+</div></div></body></html>"""
             self._send(200, body, "text/html; charset=utf-8")
         elif p.startswith("/report/"):
             rest = p[len("/report/"):].strip("/")
@@ -733,50 +1100,52 @@ class Handler(BaseHTTPRequestHandler):
                 f"L{int(f.get('line', 0) or 0)} <code>{html.escape(str(f.get('rule','')), quote=True)}</code> — "
                 f"{html.escape(str(f.get('message','')), quote=True)}</li>"
                 for f in rep.get("findings", [])
-            ) or "<li style='color:#86efac'>✅ Clean — No findings in scanned public files</li>"
+            ) or "<li style='color:#1b7f37;font-weight:600'>Clean — No findings in scanned public files</li>"
             doc_vol = f" · Docs Volume: {m['doc_token_size']:,} tok" if m["doc_token_size"] else ""
             html_rep = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MCPGuard Report: {repo_esc}</title>
 <style>
-  body{{margin:0;background:#070c1a;color:#eef2ff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.6}}
-  .wrap{{max-width:980px;margin:0 auto;padding:28px 18px 72px}}
-  .card{{background:#10182f;border:1px solid #23325c;border-radius:16px;padding:20px;margin-bottom:18px}}
-  .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:14px 0}}
-  .metric{{background:#080e1f;border:1px solid #1e2d55;border-radius:12px;padding:12px 14px}}
-  .share-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;margin-top:14px}}
-  .share-box{{background:#080e1f;border:1px solid #26396b;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}}
-  .share-box img{{width:100%;height:auto;border-radius:10px;border:1px solid #1e2d55;background:#070c1a}}
-  .btn{{background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;border:none;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;gap:6px}}
-  .btn-pro{{background:linear-gradient(135deg,#7c3aed,#db2777)}}
-  .btn-ghost{{background:#142040;border:1px solid #23325c}}
-  .pill{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}}
-  .PASS{{background:rgba(34,197,94,.16);color:#86efac}} .WARN{{background:rgba(245,158,11,.18);color:#fcd34d}} .FAIL,.CRITICAL{{background:rgba(239,68,68,.22);color:#fca5a5}} .HIGH,.COST{{background:rgba(245,158,11,.2);color:#fde68a}} .INFO{{background:rgba(56,189,248,.18);color:#7dd3fc}}
-  code{{background:#060a16;padding:2px 6px;border-radius:6px;color:#93c5fd;font-size:12px}}
-  a{{color:#93c5fd}} ul{{padding-left:18px}} li{{margin:8px 0;font-size:13.5px}}
+  body{{margin:0;background:radial-gradient(60% 48% at 18% 0%,rgba(204,224,248,.5),transparent 68%),radial-gradient(50% 44% at 86% 12%,rgba(216,226,244,.45),transparent 66%),#f5f5f7;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}}
+  .wrap{{max-width:980px;margin:0 auto;padding:48px 24px 80px}}
+  .card{{background:rgba(255,255,255,.72);backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);border:1px solid rgba(255,255,255,.92);border-radius:24px;padding:28px;margin-bottom:24px;box-shadow:inset 0 1px 0 rgba(255,255,255,.96),0 16px 40px rgba(29,29,31,.06)}}
+  .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:20px 0}}
+  .metric{{background:rgba(255,255,255,.78);border:1px solid #e5e5ea;border-radius:16px;padding:16px}}
+  .share-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:20px;margin-top:16px}}
+  .share-box{{background:rgba(255,255,255,.78);border:1px solid #e5e5ea;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px}}
+  .share-box img{{width:100%;height:auto;border-radius:12px;border:1px solid #e5e5ea;background:#ffffff}}
+  .btn{{background:#0066cc;color:#ffffff;border:none;border-radius:999px;padding:10px 18px;font-weight:600;cursor:pointer;font-size:13.5px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;transition:transform .3s cubic-bezier(.22,1,.36,1),background .2s ease}}
+  .btn:hover{{background:#0055b3;transform:translateY(-1px)}}
+  .btn-pro{{background:#0066cc}}
+  .btn-ghost{{background:rgba(255,255,255,.84);color:#1d1d1f;border:1px solid rgba(29,29,31,.12)}}
+  .btn-ghost:hover{{background:#ffffff;color:#0066cc}}
+  .pill{{display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:600}}
+  .PASS{{background:rgba(52,199,89,.14);color:#1b7f37}} .WARN,.HIGH,.COST{{background:rgba(29,29,31,.08);color:#3a3a3c}} .FAIL,.CRITICAL{{background:rgba(255,59,48,.12);color:#c81e1e}} .INFO{{background:rgba(29,29,31,.06);color:#515154}}
+  code{{background:rgba(29,29,31,.06);padding:2px 6px;border-radius:6px;color:#1d1d1f;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px}}
+  a{{color:#0066cc;text-decoration:none}} ul{{padding-left:18px}} li{{margin:8px 0;font-size:14px;color:#424245}}
 </style></head><body><div class="wrap">
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-      <h1 style="margin:0;font-size:24px">🛡️ MCPGuard Report: {repo_esc}</h1>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+      <h1 style="margin:0;font-size:28px;letter-spacing:-0.03em">MCPGuard Report: {repo_esc}</h1>
       <span class="pill {m['grade']}">{m['grade']} · Safety {m['safety_score']}/100</span>
     </div>
-    <p style="color:#94a3b8;font-size:13px;margin:8px 0 0">Scanned at {html.escape(rec['created_at'][:19], quote=True)} ({date_esc}) · Schema Token Tax: <strong style="color:#fde68a">{tax_esc}</strong>{doc_vol}</p>
+    <p style="color:#86868b;font-size:13.5px;margin:8px 0 0">Scanned at {html.escape(rec['created_at'][:19], quote=True)} ({date_esc}) · Schema Token Tax: <strong style="color:#1d1d1f">{tax_esc}</strong>{doc_vol}</p>
     <div class="grid">
-      <div class="metric"><div style="font-size:12px;color:#94a3b8">🔴 Security</div><div style="font-size:22px;font-weight:800;color:#fca5a5">{m['security_count']}</div></div>
-      <div class="metric"><div style="font-size:12px;color:#94a3b8">🔵 Capability</div><div style="font-size:22px;font-weight:800;color:#7dd3fc">{m['capability_count']}</div></div>
-      <div class="metric"><div style="font-size:12px;color:#94a3b8">🟡 Cost Alerts</div><div style="font-size:22px;font-weight:800;color:#fde68a">{m['cost_count']}</div></div>
-      <div class="metric"><div style="font-size:12px;color:#94a3b8">📄 Audited Files</div><div style="font-size:22px;font-weight:800">{m['files_count']}</div></div>
+      <div class="metric"><div style="font-size:12px;color:#86868b">Security</div><div style="font-size:24px;font-weight:700;color:#1d1d1f">{m['security_count']}</div></div>
+      <div class="metric"><div style="font-size:12px;color:#86868b">Capability</div><div style="font-size:24px;font-weight:700;color:#1d1d1f">{m['capability_count']}</div></div>
+      <div class="metric"><div style="font-size:12px;color:#86868b">Cost Alerts</div><div style="font-size:24px;font-weight:700;color:#1d1d1f">{m['cost_count']}</div></div>
+      <div class="metric"><div style="font-size:12px;color:#86868b">Audited Files</div><div style="font-size:24px;font-weight:700;color:#1d1d1f">{m['files_count']}</div></div>
     </div>
-    <div style="font-size:12px;color:#fbbf24;background:#080e1f;border:1px solid #26396b;border-radius:10px;padding:10px 12px">
-      ⚠ 带日期扫描快照（{date_esc}），非“认证安全”担保 · Dated static scan snapshot — not a safety certification. See <a href="/limitations">KNOWN_LIMITATIONS.md</a>.
+    <div style="font-size:12.5px;color:#515154;background:rgba(245,245,247,.85);border:1px solid #e5e5ea;border-radius:12px;padding:12px 16px">
+      带日期扫描快照（{date_esc}），非“认证安全”担保 · Dated static scan snapshot — not a safety certification. See <a href="/limitations">KNOWN_LIMITATIONS.md</a>.
     </div>
   </div>
 
   <div class="card" id="shareCards">
-    <h2 style="margin:0 0 6px;font-size:18px">📸 下载扫描结果分享图 / Download Share Cards</h2>
-    <div style="font-size:12.5px;color:#94a3b8">图上不含任何用户邮箱或个人信息；包含分数、Security / Capability / Cost 三层结果、Token Tax、扫描日期与 MCPGuard 标识（带日期扫描快照，非认证安全）。</div>
+    <h2 style="margin:0 0 8px;font-size:20px;letter-spacing:-0.02em">下载扫描结果分享图 / Download Share Cards</h2>
+    <div style="font-size:13px;color:#86868b">图上不含任何用户邮箱或个人信息；包含分数、Security / Capability / Cost 三层结果、Token Tax、扫描日期与 MCPGuard 标识（带日期扫描快照，非认证安全）。</div>
     <div class="share-grid">
       <div class="share-box">
-        <div style="font-weight:700;font-size:14px">小红书 3:4 竖版卡片 (1080×1440)</div>
+        <div style="font-weight:600;font-size:14px">小红书 3:4 竖版卡片 (1080×1440)</div>
         <img id="cardImgXhs" src="/report/{tok}/card/xhs.svg" alt="MCPGuard 3:4 Share Card" />
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-pro" onclick="downloadCardPng('/report/{tok}/card/xhs.svg', 1080, 1440, '{xhs_png_name}')">下载 3:4 PNG</button>
@@ -784,7 +1153,7 @@ class Handler(BaseHTTPRequestHandler):
         </div>
       </div>
       <div class="share-box">
-        <div style="font-weight:700;font-size:14px">X / Twitter 16:9 横版卡片 (1600×900)</div>
+        <div style="font-weight:600;font-size:14px">X / Twitter 16:9 横版卡片 (1600×900)</div>
         <img id="cardImgX" src="/report/{tok}/card/x.svg" alt="MCPGuard 16:9 Share Card" />
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" onclick="downloadCardPng('/report/{tok}/card/x.svg', 1600, 900, '{x_png_name}')">Download 16:9 PNG</button>
@@ -792,31 +1161,31 @@ class Handler(BaseHTTPRequestHandler):
         </div>
       </div>
     </div>
-    <div id="dlStatus" style="margin-top:8px;font-size:12px;color:#86efac"></div>
+    <div id="dlStatus" style="margin-top:8px;font-size:12.5px;color:#1b7f37;font-weight:600"></div>
   </div>
 
   <div class="card" id="shareCopyAndBadge">
-    <h2 style="margin:0 0 8px;font-size:18px">📋 一键复制分享文案 + README 徽章代码</h2>
-    <div style="font-size:12.5px;color:#94a3b8;margin-bottom:10px">自动带入本报告真实数据与链接，不含用户邮箱；徽章仅代表带日期扫描快照，非“认证安全”背书。</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+    <h2 style="margin:0 0 8px;font-size:20px;letter-spacing:-0.02em">一键复制分享文案 + README 徽章代码</h2>
+    <div style="font-size:13px;color:#86868b;margin-bottom:12px">自动带入本报告真实数据与链接，不含用户邮箱；徽章仅代表带日期扫描快照，非“认证安全”背书。</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
       <button class="btn btn-pro" id="copyZhBtn" onclick="copyQuickText('zh', this)">一键复制中文分享文案</button>
       <button class="btn" id="copyEnBtn" onclick="copyQuickText('en', this)">Copy English Share Post</button>
       <button class="btn btn-ghost" id="copyBadgeBtn" onclick="copyQuickText('badge', this)">一键复制 README 徽章代码</button>
-      <a class="btn btn-ghost" href="/token-check?utm_source=report_page">🧮 免费测本机 Token 账单 →</a>
+      <a class="btn btn-ghost" href="/token-check?utm_source=report_page">免费测本机 Token 账单 →</a>
     </div>
-    <div style="background:#080e1f;border:1px dashed #334155;border-radius:10px;padding:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+    <div style="background:rgba(245,245,247,.85);border:1px solid #e5e5ea;border-radius:12px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
       <img src="/badge/{repo_esc}.svg" alt="MCPGuard Dated Scan Badge" />
       <code id="badgeCodeBox" style="flex:1;overflow:auto;white-space:nowrap">{html.escape(badge_md, quote=True)}</code>
     </div>
-    <div id="copyQuickStatus" style="margin-top:8px;font-size:12px;color:#86efac"></div>
+    <div id="copyQuickStatus" style="margin-top:8px;font-size:12.5px;color:#1b7f37;font-weight:600"></div>
   </div>
 
   <div class="card">
-    <h2 style="margin:0 0 10px;font-size:18px">🔍 逐行审计明细 / Line-by-Line Findings</h2>
+    <h2 style="margin:0 0 12px;font-size:20px;letter-spacing:-0.02em">逐行审计明细 / Line-by-Line Findings</h2>
     <ul>{items}</ul>
   </div>
 
-  <p style="font-size:13px"><a href="/token-check">🧮 免费 Token 账单体检（浏览器本地零上传）</a> · <a href="/limitations">KNOWN_LIMITATIONS.md</a> · <a href="/">← Run another scan / 本地一键扫描</a></p>
+  <p style="font-size:13.5px;text-align:center;color:#86868b"><a href="/token-check">免费 Token 账单体检（浏览器本地零上传）</a> · <a href="/limitations">KNOWN_LIMITATIONS.md</a> · <a href="/">← Run another scan / 本地一键扫描</a></p>
 </div>
 <script>
 const SHARE_TEXTS = {{ zh: {share_zh_js}, en: {share_en_js}, badge: {badge_md_js} }};
